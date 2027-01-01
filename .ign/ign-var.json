@@ -1,0 +1,7 @@
+{
+  "variables": {
+    "GITHUB_REPOSITORY": "tacogips/odin-toml",
+    "HOMEBREW_TAP": "tacogips/tap",
+    "PROJECT_NAME": "odin-toml"
+  }
+}
