@@ -1,212 +1,145 @@
 # odin-toml
 
-Proof-driven Odin starter for macOS with Xcode command line tools and mise.
-Run from the project root. Review the configuration before trusting it.
+A fast, zero-copy TOML 1.1 and 1.0 reader for Odin with no external dependencies beyond `base` and `core`.
 
-Install a Raven binary with Veil support (revision `a88f0ca` or newer)
-before setting up the project. Put it on PATH, or set `RAVEN_BIN` to its absolute
-path. To build it yourself, use a separate checkout of
-[Raven](https://github.com/tacogips/raven/tree/a88f0ca). Run `odin check cli -vet`
-and `odin build cli -o:none -out:/path/to/bin/raven` there with the pinned Odin
-toolchain. Choose an output outside `.raven`.
+- **Zero copy end to end:** keys, unescaped strings, and raw number/date tokens are slices of the caller's input. Only escaped strings are decoded into one side buffer.
+- **Portable pure scalar scanner:** one pass byte-by-byte with lookup tables (no SIMD, no architecture-specific code).
+- **TOML 1.1 by default**, with `Options{version = .V1_0}` for strict TOML 1.0.
+- **Compact flat memory:** one contiguous block of 32-byte nodes plus one lazy hash index when a table exceeds 8 keys (at most 3 allocations per document without escapes).
+- **Detailed diagnostics & recovery:** 69 distinct `Error_Kind` values, exact byte ranges, 1-based Unicode line/column, key paths, hints, and `recover` mode.
+- **Thread-safe reads:** no global state; a finished `Document` is immutable and can be read concurrently from multiple threads.
+
+## Example
+
+```odin
+package main
+
+import "core:fmt"
+import toml "path/to/odin-toml"
+
+main :: proc() {
+	src := `
+title = "Example"
+
+[[servers]]
+name = "alpha"
+ports = [8001, 8002]
+`
+	doc, errs := toml.parse(transmute([]u8)src)
+	defer toml.destroy(&doc)
+
+	if len(errs) > 0 {
+		buf: [512]u8
+		fmt.eprintln(toml.format_error(buf[:], &doc, errs[0], "config.toml"))
+		return
+	}
+
+	r := toml.root(&doc)
+	if title, ok := toml.get_string(r, "title"); ok {
+		fmt.println("title:", title)
+	}
+	if port, ok := toml.get_int(r, "servers", 0, "ports", 1); ok {
+		fmt.println("port:", port)
+	}
+
+	it := toml.iterate(r)
+	for entry in toml.next(&it) {
+		fmt.println(entry.key, toml.kind(entry.value))
+	}
+}
+```
+
+## Ownership and String Lifetime
+
+- `parse(data, options, allocator)` **borrows** `data`. Keep `data` alive and unchanged until `destroy(&doc)`.
+- `parse_owned(data, options, allocator)` **takes ownership** of `data` (must be the full slice allocated with `allocator`); `destroy(&doc)` frees it, also when parsing fails.
+- `parse_copy(data, options, allocator)` copies `data` and owns the copy.
+- `parse_file(path, options, allocator)` reads the file in a single allocation (no `mmap`) and owns the buffer.
+
+Keys, strings, `number_text`, `error_details.found`, and the returned `errors` slice remain valid until `destroy(&doc)`. Do not move or copy a `Document` while `Value` handles point to it. Call `destroy(&doc)` in every case (it is safe on zero, failed, or already destroyed documents).
+
+For many line/column lookups in ascending offset order, reuse a single `Locator` with `locate(&loc, &doc, offset)` (O(1) amortized per call on the same line); calling `key_location` / `value_location` individually on every key of a large file scans from the start each time. Lookup by array index (`lookup(v, 0)` or `get_*(v, "arr", i)`) follows sibling links in O(index) time; use `iterate` when looping over array elements.
+
+## Errors and `recover`
+
+Without `recover`, parsing stops at the first error and `root(&doc)` returns the zero `Value` (nodes and source stay available for `error_details`, `error_path`, and `format_error` until `destroy`).
+
+With `Options{recover = true}`, a broken statement is rolled back whole and parsing resumes at the next line that can start a statement, keeping valid entries around it:
+
+- Unclosed `"` or `'`: resumes at the next line.
+- Unclosed `[`: resumes at the first key or header line after it.
+- Unclosed `{`: resumes at the first key line that cannot belong to it, or the next header.
+- Unclosed `"""` or `'''`: resumes at the first key or header line after it.
+
+Example formatted error:
+
+```text
+3:1: error: invalid character in bare key; quote keys that are not ASCII letters, digits, "-" or "_"
+  3 | よろ = "..."
+    | ^^^^ help: write "よろ" = "..."
+```
+
+See [docs/errors.md](docs/errors.md) for all 69 `Error_Kind` values.
+
+**Known `recover` limits:**
+1. A line inside an unclosed multi-line string that looks like `key = value` is parsed as an entry.
+2. If a later string supplies closing triple quotes at the end of its line, the text up to there is valid TOML and the error appears only after it.
+3. After an unclosed inline table ending with `{` or `,` (such as `x = {` at the end of a line or `x = { y = 1,`), the next entry is consumed as part of that table.
+4. A missing opening bracket on a multi-line value can produce more than one error.
+5. A header that looks like a value (such as `["a"]`) immediately after an unclosed array ending with `,` is treated as an array element.
+
+## Performance
+
+Measured on Apple M6 (`arm64`), Odin `dev-2026-12`, `-o:speed` with bounds checks **on** (`parse` + `destroy`, median of 31–61 runs from one `scripts/bench.sh` run, pure scalar byte-table scanner without SIMD). For small dictionaries, **same input** parses one file repeatedly (allowing CPU branch predictors to learn that file), while **different each run** parses a fresh dictionary on every call (reflecting one-shot file loading):
+
+| Input | Size | Median | Throughput | Allocs | Copied |
+|---|---:|---:|---:|---:|---:|
+| Dictionary, 50 lines (same input) | 2.2 KB | 1.2 us | 1,769 MB/s | 2 | 0 B |
+| Dictionary, 50 lines (different each run) | 1.9 KB avg | 1.9 us | 971 MB/s | 2 | 0 B |
+| Dictionary, 2,000 lines (same input) | 76.7 KB | 37.6 us (36.9–38.5 us) | 2,038 MB/s | 2 | 0 B |
+| Dictionary, 2,000 lines (different each run) | 77.0 KB avg | 69.6 us (69.6–70.5 us) | 1,105 MB/s | 2 | 0 B |
+| Dictionary, 100,000 lines (Japanese) | 3.99 MB | 3.38 ms | 1,181 MB/s | 2 | 0 B |
+| Configuration, 5,000 sections | 610 KB | 446.6 us | 1,366 MB/s | 2 | 0 B |
+| 200,000 integers | 1.40 MB | 1.44 ms | 973 MB/s | 3 | 0 B |
+| 5,000 long strings (no escapes) | 1.01 MB | 308.8 us | 3,276 MB/s | 2 | 0 B |
+
+Across three standalone runs of the current code, `dict_2000` measured 36.9–38.5 us, `dict_2000_diff` measured 69.6–70.5 us (67.7–68.5 us interleaved), and `dict_100000` measured 1,178–1,197 MB/s — meeting both the 100 us and 500 MB/s targets. (Earlier runs on this machine before step 16 showed wider run-to-run variance without an established cause; see [docs/performance.md](docs/performance.md) for the full history.)
+
+See [docs/performance.md](docs/performance.md) for the full benchmark methodology, all 14 benchmark cases, interleaved bounds-check and error-cost comparisons, the measured comparison with the prior SIMD build, scalar scanner alternatives, and the optimization log.
+
+## Limits
+
+Defaults (0 or negative in `Options` uses the default; larger values are clamped to the hard cap):
+
+- `max_size`: 256 MiB default, hard cap `2 GiB - 64` (offsets are `u32`).
+- `max_depth`: 128 levels default, hard cap 1,000 (arrays of tables count both the array and element table levels). On an explicit 512 KB thread stack, the default 128 levels are safe in `-o:speed`, `-o:minimal` (compiler default), and `-o:none`; the full 1,000 levels fit on 512 KB only in `-o:speed`, while `-o:minimal` needs a 2 MB stack for depth 1,000 (and fits up to ~225–474 levels on 512 KB depending on nesting shape) and `-o:none` needs a 3 MB stack for depth 1,000.
+- `max_errors`: 100 default, hard cap 10,000 (`incomplete(&doc)` is true if recovery stops at `max_errors` or the `32 * len + 1 MiB` re-read work limit).
+- **Array index lookup:** `lookup(v, index)` and `get_*(v, ..., index)` walk sibling links in `O(index)` time; use `iterate` for sequential scans.
+- **Index memory:** when any table exceeds 8 keys, one hash index is allocated with `2 * len(nodes)` slots rounded up to a power of two (minimum 64, load `<= 0.5`), avoiding an upfront counting pass over the input. If the initial node block (`len/12 + 32` nodes) fills up, `grow_nodes` counts once and allocates the final nodes and final index together in one block so total allocations stay at most 3. Files with long strings or comments and few keys can allocate more index slots than strictly needed (for example, peak memory on a 3.99 MB dictionary is ~18.6 MB, and ~4.7–5.1 MB on 1 MB of long strings or comments).
+
+## Running Tests and Benchmarks
+
+Clone the official `toml-test` suite at commit `96fd088448ec0f4d9f061c730ed7854399c46faf`:
 
 ```sh
-mise trust
-mise install
-mise run raven:init
-mise exec -- raven veil install   # once per machine
-mise run test
-mise exec -- raven verify --list
+git clone https://github.com/toml-lang/toml-test.git ../toml-test
+git -C ../toml-test checkout 96fd088448ec0f4d9f061c730ed7854399c46faf
 ```
 
-The setup task installs the binary in the ignored `bin/` directory, runs
-`raven builds prepare`, then runs `raven init` to publish the Odin replay
-package. The test task initializes the template's existing source submodule
-for native dependency checks. Commit the gitlink and `.gitmodules` when
-publishing a generated project's Git repository. The project uses the installed
-Raven for formal work.
-
-After setup, `bin/raven` is first on the mise PATH. To upgrade it, run
-`RAVEN_BIN=/path/to/new/raven mise run build:cli`. Without that override,
-`build:cli` reinstalls the current binary.
-
-Run `mise exec -- raven verify` for formal verification. The inventory shows
-the Lean proofs, binding and adapter freshness, Quint model checks and Odin
-replays. Set discovery exceptions in `raven.json`. Models are checked with Veil
-and need no Java. `raven veil install` takes about 5 GB and is shared by all
-projects. To choose its folder, set `[veil] home` in `~/.config/raven/config.toml`.
-`mise run test` also runs the native Lean export oracle,
-IR extraction smoke checks and failure controls. `mise run test:itf` and
-`mise run test:quint` exercise the decoder and typed mutation controls.
-
-## Build output
-
-`raven builds prepare` prepares two local links.
-`.raven` points to `~/.builds/raven/<directory>-<hash>/` and
-`_apalache-out` points to its `_apalache-out` subdirectory. The hash is
-the first 16 hex digits of SHA-256 of the canonical checkout path. Same-name
-clones and worktrees have distinct paths. Switching branches in place
-reuses the same directory. Set `RAVEN_BUILD_ROOT` before the first run to
-choose another parent. The CLI binaries stay in ignored `bin/`.
-
-Set the user policy in `~/.config/raven/config.toml` or, if set,
-`$XDG_CONFIG_HOME/raven/config.toml`. For example,
-
-```toml
-[build]
-build-dir = "~/.builds/raven/{workspace-name}-{workspace-path-hash}"
-```
-
-A plain absolute parent directory also works. Raven adds the checkout
-name and path hash automatically. Custom leaf patterns must include
-`{workspace-path-hash}`. The environment override `RAVEN_BUILD_ROOT`
-takes precedence. Run `raven home` at the checkout root for the active output
-directory. It follows the existing `.raven` link or uses the existing local
-directory. Before setup it reports the configured destination without writing.
-A dangling link or file fails the lookup. Before changing HOME, follow the guarded preparation sequence in
-[AGENTS.md](AGENTS.md#temporary-files).
-Use `raven builds path` to inspect the configured migration destination,
-`raven builds prepare` to create links and `raven builds migrate` to move
-existing outputs while idle.
-
-With an explicit build directory, a local output directory or a mismatched
-link stops preparation before any verification command writes to it. Use
-`raven home` and `raven builds path` to inspect the active and configured
-directories. When no build policy is set, existing usable checkouts keep
-their active location. Stop writers before `mise run builds:migrate`.
-Migration refuses to merge existing output trees.
-
-For disposable test binaries use `raven builds run -- PROGRAM [ARG...]`.
-The child writes to `RAVEN_RUN_DIR`. Success removes that private directory.
-Failures keep it for inspection. Set `RAVEN_KEEP_TEST_SCRATCH=1` to retain a
-successful run. A successful `raven quint test` reclaims its verified traces
-unless `RAVEN_QUINT_KEEP_ALL=1` is set. To check the same traces twice,
-append `--after-replay PROGRAM [ARG...]` to the test command. The program
-receives `RAVEN_TRACE_DIR` and must succeed before cleanup. See `raven skill`
-for more examples.
-
-The Lean-specific `RAVEN_LEAN_OUT` and `RAVEN_LEAN_OLEAN` settings
-still override their respective defaults.
-
-## Odin build output
-
-Use the `odin` mise task for standalone Odin packages. It sends executables,
-test binaries, and libraries to `~/.builds/odin/<package>-<path-hash>/`. The hash
-uses the first 12 hexadecimal digits of SHA-256 of the resolved absolute
-package path. Separate checkouts and same-named packages get separate
-directories. Set `ODIN_BUILD_ROOT` to use another root.
-
-Each invocation creates a private `run-*` directory directly under that
-hashed directory for `TMPDIR`, `TMP` and `TEMP`. It is removed when the
-command returns, including on compiler failure. To locate the checkout's
-hashed directory before changing HOME, run `python3 -B scripts/odin_paths.py`.
-
-`python3 -B scripts/odin_paths.py --logical` prints the same directory (same
-device and inode) spelled through the configured root, such as
-`ODIN_BUILD_ROOT` or `~/.builds/odin`, without resolving symlink aliases or
-collapsing `..`. A relative root is anchored at the current directory. Other
-flags are rejected, and the command fails if the spelling does not reach the
-directory. Capture it after the Raven preflight in AGENTS.md and before
-changing HOME, then pass it as one quoted argument to a foreground subprocess
-of the existing background runner. Keep the runner's cleanup rules:
+Run tests and benchmarks (works with or without `mise`, using `${ODIN:-odin}`):
 
 ```sh
-logical=$(python3 -B scripts/odin_paths.py --logical) || exit $?
-HOME="$private_home" some-command "$logical" || exit $?
+TOML_TEST_DIR=../toml-test sh scripts/test.sh
+sh scripts/bench.sh
 ```
 
-```text
-mise run odin build replay
-mise run odin test path/to/package
-mise run odin build path/to/library -build-mode:static
-mise run odin build path/to/library -build-mode:shared
+Or with `mise`:
+
+```sh
+TOML_TEST_DIR=../toml-test mise run test
+mise run bench
 ```
 
-Use `mise run odin run path/to/package` to run a program, or
-`mise run odin -- run path/to/package -- arg1` to pass it an argument.
-Odin removes executables from `run` and `test` after they finish unless you pass
-`-keep-executable`. Raven verification uses `.raven/` for its integration
-outputs and traces.
+## License
 
-## From Odin to Quint and Lean
-
-Start with a pure Odin package or an explicit state transition. Use the
-compiler check and inspect the reported arithmetic obligations.
-
-```text
-raven ir check examples/gate_controller
-raven ir obligations examples/gate_controller
-raven ir extract-quint examples/gate_controller -o .raven/gate.qnt
-raven quint check .raven/gate.qnt
-raven ir extract-lean examples/gate_controller -o .raven/Gate.lean
-raven lean olean .raven/Gate.lean
-```
-
-The extraction is restricted to the supported verification fragment. Keep
-independent Quint invariants and Lean proofs in separate files. Use
-`raven ir check-quint SOURCE OUTPUT` and `raven ir check-lean SOURCE OUTPUT`
-to detect stale generated models. Typechecking generated definitions alone
-does not establish a property of your implementation.
-
-### Checked array updates
-
-The advanced fragment supports fixed arrays, slices, concrete generic
-instances and restricted mutable borrows. Try the grid example with
-checked indexing and arithmetic.
-
-```text
-raven ir check --fragment=advanced examples/fixed_arrays
-raven ir extract-quint --fragment=advanced examples/fixed_arrays -o .raven/grid.qnt
-raven quint check .raven/grid.qnt
-raven ir extract-lean --fragment=advanced examples/fixed_arrays -o .raven/Grid.lean
-raven lean olean .raven/Grid.lean
-```
-
-Quint requires finite bounds for loops and recursion. Check
-`raven ir bounds --fragment=advanced PACKAGE` and supply
-`--quint-bound PROC=K` where needed. Treat a bound failure as a distinct
-outcome and prove the bound separately if the application requires it.
-
-## Quint to Odin
-
-```text
-raven quint check specs/counter.qnt
-raven quint verify specs/counter.qnt --invariant safe
-raven quint refute specs/counter.qnt NAME   # NAME must be violated
-raven quint simulate specs/counter.qnt safe 10 30 42
-raven quint test specs/counter.qnt safe 10 30 42
-```
-
-The last three arguments select trace count, step bound and seed. Each run
-prints a fresh directory. Use `raven quint replay PATH.itf.json` to repeat a
-trace or `raven quint shrink PATH.itf.json NEW.itf.json` to save the shortest
-failing prefix of a deterministic step mismatch. The original stays intact.
-
-The counter saturates at ten and resets to zero. In replay/main.odin, register
-callbacks in a quint-odin Model parameterized by your state type. The selector
-names a string field of each ITF state. The first operation must be init.
-Callbacks consume inputs from the current row. The comparator checks the
-independently computed state on every row. Use q.integer for signed 64-bit
-integers including ITF #bigint. Other values are raw Odin JSON unions.
-Set RAVEN_RUNNER to select another runner package. TLC checks the model.
-Replay checks only the sampled executions of the implementation.
-
-## Lean to Odin
-
-```text
-raven lean prove proofs/Verified.lean
-raven lean bindings --all
-raven lean build
-raven lean run
-```
-
-The example proves an upper bound and preservation below the limit for UInt32
-clamp. Odin calls the compiled function after Lean initialization. The ABI
-generator accepts raven_ exports with supported fixed-width scalar C types.
-Review generated lean-odin/lean.odin when signatures change. Build rejects
-stale bindings. Use relative alphanumeric module paths and a single standalone
-Lean module. The local executable uses the project library and pinned Lean
-runtime. Rebuild after moving the checkout. The proof covers the Lean function.
-The host, compiler, FFI and memory management remain trusted.
-
-Regenerate typed replay adapters with `raven quint codegen --all` after editing a model schema.
+MIT. Copyright (c) 2027 tacogips. See [LICENSE](LICENSE).

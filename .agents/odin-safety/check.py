@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SKIP = {"vendor", ".raven", ".git", "node_modules", "_apalache-out"}
+SKIP = {"vendor", ".git", "node_modules"}
 CREATE = r"\bthread\.create(?:_and_start(?:_with(?:_poly)?_data\d?)?)?\("
 FREE = r"\b(?:delete|free|\w*(?:destroy|release|close)\w*)\(\s*&?"
 

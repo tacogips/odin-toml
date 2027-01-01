@@ -4,22 +4,17 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v3
-      - uses: actions/checkout@v4
-        with:
-          repository: tacogips/raven
-          ref: a88f0ca448f24eeebbd999dc8bfed61ff94c4952
-          path: bin/raven-source
-          persist-credentials: false
-      - name: Build the Raven CLI
+      - name: Checkout toml-test at fixed commit
         run: |
-          mise exec -- odin check bin/raven-source/cli -vet
-          mise exec -- odin build bin/raven-source/cli -o:none -out:"$RUNNER_TEMP/raven"
-          echo "RAVEN_BIN=$RUNNER_TEMP/raven" >> "$GITHUB_ENV"
-          echo "RAVEN_VEIL_HOME=$RUNNER_TEMP/raven-veil" >> "$GITHUB_ENV"
-      - name: Install the Veil model checker
-        run: mise exec -- "$RAVEN_BIN" veil install
+          git clone https://github.com/toml-lang/toml-test.git "$RUNNER_TEMP/toml-test"
+          git -C "$RUNNER_TEMP/toml-test" checkout 96fd088448ec0f4d9f061c730ed7854399c46faf
+          echo "TOML_TEST_DIR=$RUNNER_TEMP/toml-test" >> "$GITHUB_ENV"
       - run: mise run test

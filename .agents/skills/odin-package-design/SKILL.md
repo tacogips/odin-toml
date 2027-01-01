@@ -21,8 +21,7 @@ one real call site before moving code.
   from an importing package. An internal-looking directory name alone
   does not hide declarations.
 - Split when consumers can avoid a platform, provider or foreign dependency,
-  when two implementations share a stable contract, or when a state machine
-  can be replayed without device or process setup. Identify the specific
+  or when two implementations share a stable contract. Identify the specific
   import the split removes. File length and old crate boundaries are weak
   evidence. Prefer merging packages that merely forward each other's state.
 - Keep shared types and operations with their owner. Adapters import the
@@ -36,7 +35,6 @@ one real call site before moving code.
 - Place platform code in target-specific files when the same package API
   remains meaningful. Separate the backend when headless consumers would
   otherwise import it. Keep C handles private and expose domain operations.
-  Pin external source dependencies using this repository's submodule policy.
 
 ## Select a platform implementation
 
@@ -48,7 +46,7 @@ When adding another target, reuse behavioral tests and independently verify
 ownership, cancellation, failure cleanup and native presentation.
 
 Check direct framework imports with
-`python -B .agents/skills/odin-package-design/scripts/darwin_imports.py .`.
+`python3 -B .agents/skills/odin-package-design/scripts/darwin_imports.py . --portable .`.
 Use `--portable relative/subtree` to forbid Apple imports even in tagged files
 under that directory. This scans production source, excluding vendor and
 hidden directories. Use the compiler closure check below for indirect imports.
@@ -56,45 +54,34 @@ hidden directories. Use the compiler closure check below for indirect imports.
 ## Verify the decision
 
 1. Name an entry package and its allowed dependencies. From the repository
-   root run the helper below through the pinned toolchain. Repeat after the
-   change. Use paths relative to the repository root. Supply existing
-   directories for optional required or forbidden subtrees.
+   root run the helper below. Repeat after the change. Use paths relative to
+   the repository root. Supply existing directories for optional required or
+   forbidden subtrees.
 
    ```sh
-   mise exec -- python .agents/skills/odin-package-design/scripts/deps.py counter
+   python3 -B .agents/skills/odin-package-design/scripts/deps.py . --forbid tests --forbid bench
    ```
 
-   The helper validates configured placement and runs paired preparation on every
-   invocation. If either output conflicts, it exits before compiling. Address
-   the conflicting entry independently before retrying. Follow
-   the pre-HOME preparation sequence in AGENTS.md for isolated runs. Run
-   `mise run verify:packages` to check the full package graph.
+   Run `mise run verify:packages` to check the full package graph.
 
-   Replace `counter` with the actual entry directory. Reproduce local
-   collection flags with `--collection name=path` for each collection.
-   Pass each project-defined compiler attribute as `--attribute NAME`.
-   The helper builds an object under .raven and reports the repository
-   directories in the compiler's source list. For example, add
-   `--forbid vendor/gui` to check a headless library or `--require counter`
-   for its consumer. This is a transitive source list for one build.
+   Reproduce local collection flags with `--collection name=path` for each
+   collection. Pass each project-defined compiler attribute as `--attribute NAME`.
+   The helper builds an object in a temporary directory and reports the
+   repository directories in the compiler's source list.
    Inspect direct imports to explain a path and check the final linked
    binary separately for native dependencies.
 
    With Odin dev-2026-12 the compiler can read files named `*_test.odin`
    during a production build. Put `#+test` before the package declaration
    in test-only files, preserving platform conditions such as `#+build darwin`.
-   Use `--forbid-tests-under odin` for a production entry with local sources
-   under `odin/`. Supply this flag once per source tree. Use `--forbid` for
+   Use `--forbid-tests-under DIR` for a production entry with local sources
+   under `DIR`. Supply this flag once per source tree. Use `--forbid` for
    fixture packages whose filenames do not follow the test convention.
    Confirm that `odin test` still runs the expected cases.
 2. Exercise the API from an external consumer and run the affected package
    and host tests. Check failed allocation, rollback and release where
    ownership changes. Confirm the old dependency is absent from the
    intended consumer. Preserve tests that catch accidental reintroduction.
-3. Keep Lean contracts and Quint models beside their owner where practical.
-   Replay through the public production transitions from a separate package.
-   Update the model and run repository verification if the contract changes.
-   Report what the proof covers separately from native behavior.
 
 Record the retained or removed import, lifetime rule, verification result
 and any intentional semantic change. A review request alone does not

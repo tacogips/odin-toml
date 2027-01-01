@@ -1,16 +1,16 @@
 ---
 name: odin-coding
-description: Implement, build, test and review Odin packages with mise and Raven. Holds the memory and thread safety rules for every Odin change.
+description: Implement, build, test and review Odin packages. Holds the memory and thread safety rules for every Odin change.
 ---
 
-Start with `mise install` and `mise run raven:init` in a trusted checkout.
-Use `raven verify --list` to check discovery of formal work. Run `mise exec -- odin check src`
-and `mise exec -- odin check replay` for fast feedback. Use `mise run build` for the
-linked application. Keep transitions in a package independent of IO.
+Start with `mise install` in a trusted checkout (or set `$ODIN` directly).
+Run `"${ODIN:-odin}" check . -no-entry-point -vet -vet-nil-deref -vet-uninitialized -vet-atomic-access`
+for fast feedback. Run `mise run verify:safety` and `mise run verify:packages` after
+changing Odin code or imports. Run `sh scripts/test.sh` for the test suite and
+`sh scripts/bench.sh` for benchmarks.
 Keep production source files focused and under 1,000 lines: when a file exceeds 1,000 lines,
 refactor it into cohesive, responsibility-based files within the same package rather than
-splitting arbitrarily, and update any verification or mutant-check paths accordingly.
-Borrowed trace rows expire at the end of replay.
+splitting arbitrarily.
 
 ## Memory and thread safety
 
@@ -69,13 +69,10 @@ returned, or a foreign callback, read the matching section of
 ## Speed and delivery
 
 Compile checks and tests without optimization (`-o:none`). Optimized builds (`-o:speed`)
-belong to the release check, benchmarks and shipped binaries: a large package can take
-minutes to optimize and seconds without. Run them only when `ODIN_CHECK_RELEASE=1`.
+belong to benchmarks and shipped binaries: a large package can take minutes to optimize
+and seconds without.
 Compile a test binary once and select tests at run time with `-tests:a,b` instead of
 compiling again for another `ODIN_TEST_NAMES`. Run independent checks concurrently
 with bounded workers, and do not repeat a check that passed on unchanged inputs.
-A check that compiles a package with generated or prepared dependencies names the task
-that makes them in `depends`; prove it once in a fresh clone.
 While working, run the tests of the changed package. Run the complete `mise run test` once,
 on the final version before a merge or release, as "When to verify" in AGENTS.md describes.
-Report model coverage and proof scope separately.
