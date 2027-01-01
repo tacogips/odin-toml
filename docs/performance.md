@@ -23,7 +23,7 @@ Every input is generated deterministically (`bench/gen.odin`, seed `42` for sing
 
 ## Shipped Results (`-o:speed`, bounds checks ON)
 
-From a single `sh scripts/bench.sh` run of the current shipped code (`out/bench_r6fix_2.log`, median of three standalone runs `out/bench_r6fix_1..3.log`):
+From a single `sh scripts/bench.sh` run of the current shipped code (median of three consecutive standalone runs):
 
 | Input | Size | Median | p95 | Throughput | ns / entry | Allocs | Peak | Copied |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -43,21 +43,21 @@ From a single `sh scripts/bench.sh` run of the current shipped code (`out/bench_
 | `comments` | 1,153,390 B | 472.2 us | 488.9 us | 2,442 MB/s | 23.6 ns | 2 | 5,052 KB | 0 B |
 
 **Multi-run ranges:**
-- **Present shipped code (step 16, no upfront count pass):** across three consecutive `scripts/bench.sh` runs (`out/bench_r6fix_1..3.log`), `dict_2000` measured **36.9–38.5 us**, `dict_2000_diff` measured **69.6–70.5 us** (p95 73.1–74.8 us), and `dict_100000` measured **1,178–1,197 MB/s** (3.33–3.38 ms). In two interleaved comparison runs against the pre-step-16 build (`out/review/r6/log/ab_noct2.log`), removing the count pass reduced `dict_2000_diff` by 15.7–15.8% (from 80.3–81.3 us down to **67.7–68.5 us**) and `dict_2000` by 21.4–22.7% (from 47.4–48.9 us down to **37.2–37.8 us**).
-- **Run-to-run spread note:** on this machine, standalone runs before step 16 varied widely across invocations — `dict_2000` ranged from **47.4 to 71.5 us** and `dict_2000_diff` ranged from **80.3 to 161.1 us** — without a consistent correlation to reported host load average (for example, `dict_2000_diff` ran in 80–81 us at load 20–25 in `out/review/r6/log/ab_noct2.log` while some standalone runs at load 7–11 took 108–161 us). The cause of that wider spread was not established; step 16 adds ~15% headroom below 100 us, though extreme host variance could still push an individual run higher.
+- **Present shipped code (step 16, no upfront count pass):** in three consecutive `scripts/bench.sh` runs, `dict_2000` measured **36.9–38.5 us**, `dict_2000_diff` measured **69.6–70.5 us** (p95 73.1–74.8 us), and `dict_100000` measured **1,178–1,197 MB/s** (3.33–3.38 ms). Across nine later standalone runs of the same code, `dict_2000` ranged from **36.2 to 65.0 us**, `dict_2000_diff` ranged from **70.7 to 78.1 us** (reaching **93 us** once in turns with other builds), and `dict_100000` ranged from **1,068 to 1,213 MB/s** (3.29–3.73 ms). In two interleaved comparison runs against the pre-step-16 build, removing the count pass reduced `dict_2000_diff` by 15.7–15.8% (from 80.3–81.3 us down to **67.7–68.5 us**) and `dict_2000` by 21.4–22.7% (from 47.4–48.9 us down to **37.2–37.8 us**).
+- **Run-to-run spread note:** on this machine, standalone runs before step 16 varied widely across invocations — `dict_2000` ranged from **47.4 to 71.5 us** and `dict_2000_diff` ranged from **80.3 to 161.1 us** — without a consistent correlation to reported host load average (for example, `dict_2000_diff` ran in 80–81 us at load 20–25 while some standalone runs at load 7–11 took 108–161 us). The cause of that wider spread was not established; step 16 adds ~15% headroom below 100 us, though extreme host variance could still push an individual run higher.
 
 **Targets check:**
-- `dict_2000 <= 100 us`: **36.9–38.5 us** repeated and **69.6–70.5 us** (`dict_2000_diff`, different dictionary each call; **67.7–68.5 us** interleaved) across all runs of the present code (**met**; prior to step 16, `dict_2000_diff` varied from 80.3 to 161.1 us across runs and missed 100 us on some runs).
-- `dict_100000 >= 500 MB/s`: **1,178–1,197 MB/s** (3.33–3.38 ms; **met** by >2.3x).
+- `dict_2000 <= 100 us`: **36.2–65.0 us** repeated and **69.6–78.1 us** (`dict_2000_diff`, different dictionary each call; **67.7–68.5 us** interleaved; **93 us** once in turns with other builds) across runs of the present code (**met**; prior to step 16, `dict_2000_diff` varied from 80.3 to 161.1 us across runs and missed 100 us on some runs).
+- `dict_100000 >= 500 MB/s`: **1,068–1,213 MB/s** (3.29–3.73 ms; **met** by >2.1x).
 - `<= 3` allocations without escapes: **1–3 allocations** across all 13 non-escape inputs (**met**).
 - `0 B` copied without escapes: **0 B** across all 13 non-escape inputs (**met**).
 - 1,000,000 keys + trailing duplicate (`tests/flood`, `-o:speed`): **38–61 ms** normal, **41–64 ms** equal hashes triggering SipHash-1-3 rebuild (both well under 1 s, **met**).
 
 ## Separate `-no-bounds-check` Figures (Interleaved in One Program)
 
-Bounds checks stay **enabled** as shipped. Running two separate benchmark binaries sequentially (as `scripts/bench.sh` does) mixes run-to-run drift into the delta; in `out/bench_r6fix_2.log` on the present code, `-no-bounds-check` measured 1.2 us on `dict_50`, 1.9 us on `dict_50_diff`, 36.8 us on `dict_2000`, 68.4 us on `dict_2000_diff`, and 3.25 ms on `dict_100000` (~1–7% faster). To isolate the real cost of bounds checks without sequential drift, we compiled three shared libraries from the pre-step-16 no-SIMD code — `bc_on` (`-o:speed`), `ctrl_on` (an identical `-o:speed` control copy), and `no_bc` (`-o:speed -no-bounds-check`) — and called them in rotating interleaved turns inside one process (`out/measure_bc/`, using distinct input files per variant for `dict_50_diff` and `dict_2000_diff`).
+Bounds checks stay **enabled** as shipped. Running two separate benchmark binaries sequentially (as `scripts/bench.sh` does) mixes run-to-run drift into the delta; on the present code, `-no-bounds-check` measured 1.2 us on `dict_50`, 1.9 us on `dict_50_diff`, 36.8 us on `dict_2000`, 68.4 us on `dict_2000_diff`, and 3.25 ms on `dict_100000` (~1–7% faster). To isolate the real cost of bounds checks without sequential drift, we compiled three shared libraries from the pre-step-16 no-SIMD code — `bc_on` (`-o:speed`), `ctrl_on` (an identical `-o:speed` control copy), and `no_bc` (`-o:speed -no-bounds-check`) — and called them in rotating interleaved turns inside one process (using distinct input files per variant for `dict_50_diff` and `dict_2000_diff`).
 
-Representative clean interleaved run (`out/measure_bc/clean_bc1.log`, pre-step-16 no-SIMD build, all control deltas within ±2.1%):
+Representative clean interleaved run (pre-step-16 no-SIMD build, all control deltas within ±2.1%):
 
 | Input | Bounds-check ON | Control ON (identical) | ON vs Control | `-no-bounds-check` | OFF vs ON |
 |---|---:|---:|---:|---:|---:|
@@ -80,7 +80,7 @@ Across interleaved runs, disabling bounds checks saves **0–5%** (about 1–4% 
 
 ## Comparison: Simple Baseline and `core:encoding/json`
 
-From the same `scripts/bench.sh` run of the current shipped code (`out/bench_r6fix_2.log`):
+From the same `scripts/bench.sh` run of the current shipped code:
 
 | Input | `odin-toml` | Simple baseline | `core:encoding/json` | `odin-toml` allocs | Baseline / JSON allocs |
 |---|---:|---:|---:|---:|---:|
@@ -118,13 +118,13 @@ Ideas evaluated from published fast parsers and hash designs (read-only research
 - **Two-stage SIMD bitmask window** ([simdjson](https://arxiv.org/abs/1902.08318)), **three-table SIMD UTF-8** ([Keiser & Lemire](https://arxiv.org/abs/2010.03090)), **SIMD per string** ([sonic-rs](https://github.com/cloudwego/sonic-rs)), **NEON narrowing shift** ([Arm blog](https://developer.arm.com/community/arm-community-blogs/b/servers-and-cloud-computing-blog/posts/porting-x86-vector-bitmask-optimizations-to-arm-neon)) — measured earlier, then **removed** by the 2027-01-01 no-SIMD decision.
 - **In-situ string mutation** ([RapidJSON](https://rapidjson.org/md_doc_dom.html)), **carry-less quote prefix XOR** (simdjson), **separate token/event lists** ([toml-rs 0.9](https://epage.github.io/blog/2025/07/toml-09/)) — **refused** (incompatible with zero-copy read-only input, TOML's four string forms and comments, or memory/allocation limits).
 
-To pick the simplest fast scalar architecture, we compared five real-parser variants in rotating interleaved runs (`-o:speed`, bounds checks ON; logs `out/compare_scalar.log` and `out/compare_scalar2.log`):
+To pick the simplest fast scalar architecture, we compared five real-parser variants in rotating interleaved runs (`-o:speed`, bounds checks ON):
 
 - **`win_scalar`:** 4 KB window filled by the byte-table loop.
 - **`nowin_table` (shipped):** no window; `next_stop` scans directly using per-mode `[256]u8` stop tables with a 3-byte fast path for common UTF-8 leads (`E1..EC`, `EE..EF`), and `count_structural` uses a branchless `[256]u8` table.
 - **`twostep`:** no window; scan to stop byte first recording non-ASCII flag, then validate UTF-8 in a second pass.
-- **`u64_cnt`:** `nowin_table` plus 8-byte plain `u64` SWAR arithmetic in `count_structural` (31-iteration chunks in `compare_scalar2.log`).
-- **`u64_all`:** `u64_cnt` plus an 8-byte plain `u64` ASCII fast path in `next_stop` (`compare_scalar.log`).
+- **`u64_cnt`:** `nowin_table` plus 8-byte plain `u64` SWAR arithmetic in `count_structural` (31-iteration chunks in the second comparison run).
+- **`u64_all`:** `u64_cnt` plus an 8-byte plain `u64` ASCII fast path in `next_stop` (first comparison run).
 
 | Input | SIMD ref | `win_scalar` | `nowin_table` (shipped) | `nowin` vs `win` | `twostep` | `u64_cnt` | `u64_all` |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -143,13 +143,13 @@ To pick the simplest fast scalar architecture, we compared five real-parser vari
 | `long_esc_5000` | 371.5 us | 780.5 us | **660–677 us** | -13.3% | 666.6 us | 581.3 us | 568.2 us |
 | `comments` | 204.2 us | 763.7 us | **673–677 us** | -11.4% | 658.9 us | 596.8 us | 455.8 us |
 
-(\*In `compare_scalar.log`, the earlier `u64_all` build lacked the 31-iteration chunking fix used for `u64_cnt` in `compare_scalar2.log`.)
+(\*In the first comparison run, the earlier `u64_all` build lacked the 31-iteration chunking fix used for `u64_cnt` in the second run.)
 
 **Scalar design conclusions:**
 - **`nowin_table` vs `win_scalar`:** removing the window is both simpler and **0–26% faster across all 14 inputs** (**16–26% on dictionaries and configs**: `dict_2000_diff` 83.8 vs 100.2 us, -16.3%; `dict_50_diff` 2.3 vs 2.8 us, -18.8%; `config_5000` -24.4%; `tables_20000` -25.8%; and never slower on any input: -0.1% on integers, -1.1% on floats, -8.7% on long strings, -11.4% on comments, -13.3% on escaped long strings).
 - **`nowin_table` vs `twostep`:** validating 3-byte Japanese characters inline via table class `2` advances 3 bytes per step and beats two-pass string scanning by **19% on `dict_2000_diff`** (82.8 vs 98.7 us) and **23% on `dict_100000`**.
 - **8-byte `u64` SWAR (`u64_cnt` and `u64_all`):** `u64_cnt` gains only **5.7% on `dict_2000_diff`** (78.0 vs 82.8 us) and **2.8% on `dict_50_diff`**, below the 10% threshold required for `u64` word arithmetic; `u64_all` is **15% slower** on `dict_2000_diff` (96.3 vs 83.8 us) because Japanese strings break out of the ASCII loop immediately. Both were dropped.
-- **Eliminating the upfront structural count pass (shipped at step 16) vs `u8` 255-byte-block counter (`count.patch`, dropped):** previously, `alloc_slots` ran `count_structural` over the entire input (~16% of `dict_2000_diff`). Replacing the table lookup with four byte compares summed into `u8` counters per 255-byte block (`out/review/r5/count.patch`) gained 11–28% via compiler auto-vectorization. Removing the upfront count pass altogether — sizing the initial hash index directly from `len(nodes)` and resizing both `nodes` and `slots` in one combined block inside `grow_nodes` only when the initial node block fills up — beats `count.patch` on every dictionary, config, table, string, and comment input in interleaved runs (`out/review/r6/log/ab_noct2.log`: `0.842–0.843x` on `dict_2000_diff`, `0.861–0.874x` on `dict_50_diff`, `0.773–0.786x` on `dict_2000`/`dict_50`, `0.821–0.836x` on `dict_100000`, `0.667–0.764x` on long strings and comments; `0.906–0.954x` on ints/floats; `1.015–1.028x` on `aot_20000`) with zero SIMD and zero compiler auto-vectorization, keeping at most 3 allocations and load `<= 0.5`. The price is higher peak index memory (`dict_2000` 264 -> 328 KB, `dict_100000` 12.4 -> 18.6 MB, `long_5000` 2.8 -> 4.7 MB, `comments` 3.1 -> 5.1 MB; `config_5000` and `tables_20000` unchanged). Because `count_structural` now runs only inside `grow_nodes` (of the benchmark inputs, only `ints_200000` and `floats_100000`), `count.patch` was closed and dropped.
+- **Eliminating the upfront structural count pass (shipped at step 16) vs `u8` 255-byte-block counter (dropped):** previously, `alloc_slots` ran `count_structural` over the entire input (~16% of `dict_2000_diff`). Replacing the table lookup with four byte compares summed into `u8` counters per 255-byte block gained 11–28% via compiler auto-vectorization. Removing the upfront count pass altogether — sizing the initial hash index directly from `len(nodes)` and resizing both `nodes` and `slots` in one combined block inside `grow_nodes` only when the initial node block fills up — beats the auto-vectorized counter on every dictionary, config, table, string, and comment input in interleaved runs (`0.842–0.843x` on `dict_2000_diff`, `0.861–0.874x` on `dict_50_diff`, `0.773–0.786x` on `dict_2000`/`dict_50`, `0.821–0.836x` on `dict_100000`, `0.667–0.764x` on long strings and comments; `0.906–0.954x` on ints/floats; `1.015–1.028x` on `aot_20000`) with zero SIMD and zero compiler auto-vectorization, keeping at most 3 allocations and load `<= 0.5`. The price is higher peak index memory (`dict_2000` 264 -> 328 KB, `dict_100000` 12.4 -> 18.6 MB, `long_5000` 2.8 -> 4.7 MB, `comments` 3.1 -> 5.1 MB; `config_5000` and `tables_20000` unchanged). Because `count_structural` now runs only inside `grow_nodes` (of the benchmark inputs, only `ints_200000` and `floats_100000`), the block-counter patch was closed and dropped.
 
 ## Key Hashing (`fast_hash` for 8–24 Byte Keys)
 
@@ -160,7 +160,7 @@ In `index.odin`, `fast_hash` follows [wyhash](https://github.com/wangyi-fudan/wy
 
 ## Cost of Detailed Errors and Recovery on Valid Input (No-SIMD Build)
 
-We measured three builds of the **no-SIMD library** (pre-step-16; the step 16 index-sizing change does not touch error paths) in one binary running in rotating interleaved turns (61 runs for `<= 5,000` entries and `*_diff` with distinct files per variant, 31 runs for larger inputs, `-o:speed`, bounds checks ON; logs `out/measure_err_nosimd/clean_run1.log` and `clean_run2.log`):
+We measured three builds of the **no-SIMD library** (pre-step-16; the step 16 index-sizing change does not touch error paths) in one binary running in rotating interleaved turns (61 runs for `<= 5,000` entries and `*_diff` with distinct files per variant, 31 runs for larger inputs, `-o:speed`, bounds checks ON):
 
 - **Shipped:** the current no-SIMD library as shipped.
 - **Control (identical):** an exact copy of the shipped library under a second package name, to show code-layout and run-to-run variation.
@@ -210,4 +210,4 @@ Each step was measured on the full benchmark suite before and after:
 | 14 | **Owner's decision (no SIMD):** remove `core:simd`, 4 KB window, and processor-specific paths; one-pass per-mode `[256]u8` stop tables with 3-byte UTF-8 fast path + branchless byte-table `count_structural` | 1.7 us (2.9 diff) | 48.0 us (88.2 diff) | 4.43 ms (900 MB/s) | 579 us | 958 us | 468 us | **kept** (0–26% faster than scalar window, 16–26% on dicts/configs; meets 500 MB/s; `dict_2000_diff` 80.3–161.1 us across runs before step 16; no SIMD) |
 | 14b | 8-byte plain `u64` SWAR in `count_structural` / `next_stop` | 1.4 us (2.2 diff) | 52.0 us (78.0 diff) | 4.05 ms | 521 us | 809 us | 403 us | **dropped** (+5.7% on `dict_2000_diff` for counts < 10% threshold; -15% slower in string scan) |
 | 15 | Specialize `skip_comment` / `skip_ws_newlines_comments` on `$Recover` + remove unused `at` and `find_key` | — | — | — | — | — | — | **kept** (eliminates +4–6% `comments` overhead vs stripped build in interleaved turns) |
-| 16 | Remove upfront `count_structural` pass in `alloc_slots` (size from `len(nodes)`; join `nodes + slots` in `grow_nodes` when needed) | 1.2 us (1.9 diff) | 37.6 us (69.6 diff) | 3.38 ms (1,181 MB/s) | 447 us | 790 us | 309 us | **kept** (-15.7% on `dict_2000_diff`, -17% on `dict_100000`, -24–33% on strings/comments; higher index peak memory; <= 3 allocs; closes `count.patch`) |
+| 16 | Remove upfront `count_structural` pass in `alloc_slots` (size from `len(nodes)`; join `nodes + slots` in `grow_nodes` when needed) | 1.2 us (1.9 diff) | 37.6 us (69.6 diff) | 3.38 ms (1,181 MB/s) | 447 us | 790 us | 309 us | **kept** (-15.7% on `dict_2000_diff`, -17% on `dict_100000`, -24–33% on strings/comments; higher index peak memory; <= 3 allocs; drops block counter) |

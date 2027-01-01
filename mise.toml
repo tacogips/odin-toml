@@ -19,15 +19,55 @@ safety=.agents/odin-safety
 python3 -B "$safety/check.py"
 python3 -B "$safety/test_check.py"
 "${ODIN:-odin}" check . -no-entry-point -vet -vet-nil-deref -vet-uninitialized -vet-atomic-access
+for pkg in core/*; do
+  if [ -d "$pkg" ]; then
+    "${ODIN:-odin}" check "$pkg" -no-entry-point -vet -vet-nil-deref -vet-uninitialized -vet-atomic-access
+  fi
+done
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 "${ODIN:-odin}" test "$safety/examples" -vet -vet-nil-deref -vet-uninitialized -vet-atomic-access \
   -o:none -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$work/examples"
 '''
 
 [tasks."verify:packages"]
-description = "Check portable imports and package dependencies"
+description = "Check portable imports, package dependencies, core purity, and verification manifest"
 run = '''
 set -eu
 python3 -B .agents/skills/odin-package-design/scripts/darwin_imports.py . --portable .
-python3 -B .agents/skills/odin-package-design/scripts/deps.py . --forbid tests --forbid bench
+python3 -B .agents/skills/odin-package-design/scripts/deps.py . --forbid tests --forbid bench --forbid tools
+python3 -B - <<'PY'
+import pathlib, re, subprocess, sys
+core = pathlib.Path("core")
+for pkg in sorted(p for p in core.iterdir() if p.is_dir() and not p.name.startswith(".")):
+    rel = pkg.as_posix()
+    res = subprocess.run(
+        [sys.executable, "-B", ".agents/skills/odin-package-design/scripts/deps.py", rel],
+        capture_output=True, text=True, check=True,
+    )
+    dirs = [l.strip() for l in res.stdout.splitlines() if l.strip()]
+    if dirs != [rel]:
+        sys.exit(f"{rel}: unexpected local dependencies {dirs!r} (expected [{rel!r}])")
+    for f in sorted(pkg.glob("*.odin")):
+        if f.name.endswith("_test.odin"):
+            continue
+        txt = f.read_text(encoding="utf-8")
+        if re.search(r"(?m)^\s*import\b", txt):
+            sys.exit(f"{f}: imports are forbidden in core/")
+        if re.search(r"\bcontext\b", txt):
+            sys.exit(f"{f}: context use is forbidden in core/")
+print("core/ package isolation and purity ok")
+PY
+python3 -B tests/test_manifest.py
 '''
+
+[tasks."verify:formal"]
+description = "Run Raven formal verification (Lean proofs, Quint models, Veil checks, replays)"
+run = "MISE_ENV=formal mise exec -- python3 -B scripts/formal.py 180"
+
+[tasks.coverage]
+description = "Run formal verification, Lean audit, core/ mutation testing, and branch coverage (cached)"
+run = "MISE_ENV=formal mise exec -- python3 -B scripts/coverage.py"
+
+[tasks."coverage:full"]
+description = "Run full cold formal verification, Lean audit, mutation testing, and branch coverage"
+run = "MISE_ENV=formal mise exec -- python3 -B scripts/coverage.py --no-cache"

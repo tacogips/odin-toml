@@ -1,6 +1,6 @@
 package toml
 
-import "core:unicode/utf8"
+import enc "core/utf8"
 
 @(private)
 is_hex_digit :: #force_inline proc "contextless" (c: u8) -> (u32, bool) {
@@ -32,7 +32,7 @@ read_hex_escape :: proc(p: ^Parser, esc_pos: int, count: int) -> (rune, bool) {
 		}
 		val = (val << 4) | d
 	}
-	if val > 0x10FFFF || (val >= 0xD800 && val <= 0xDFFF) {
+	if !enc.is_scalar(val) {
 		fail(p, .Invalid_Code_Point, esc_pos, start + count)
 		return 0, false
 	}
@@ -40,11 +40,16 @@ read_hex_escape :: proc(p: ^Parser, esc_pos: int, count: int) -> (rune, bool) {
 }
 
 @(private)
-append_escape_rune :: proc(p: ^Parser, r: rune) -> bool {
-	buf, n := utf8.encode_rune(r)
-	return esc_append_bytes(p, buf[:n])
+append_escape_rune :: #force_no_inline proc(p: ^Parser, r: rune) -> bool {
+	e := enc.encode(u32(r))
+	return esc_append_bytes(p, e.bytes[:e.len])
 }
 
+// decode_escape appends the bytes of the escape at esc_pos to p.escapes and returns the offset behind it.
+// The result is never longer than the raw text, for each escape and so for each prefix of a string:
+// \b \" and the like 2 -> 1 bytes, \xHH 4 -> at most 2, \uHHHH 6 -> at most 3, \UHHHHHHHH 10 -> at most 4
+// (TomlUtf8.encode_not_longer). The line-ending backslash of read_multiline_basic_string gives nothing.
+// Callers may therefore write a decoded key or string over its raw form, from front to back.
 @(private)
 decode_escape :: proc(p: ^Parser, esc_pos: int, open_pos: int, is_key: bool, is_multiline: bool) -> (next_pos: int, ok: bool) {
 	if esc_pos + 1 >= p.n {
@@ -131,8 +136,20 @@ decode_escape :: proc(p: ^Parser, esc_pos: int, open_pos: int, is_key: bool, is_
 		}
 		return esc_pos + 10, true
 	case:
+		if ec == '\r' {
+			if esc_pos + 2 >= p.n || p.s[esc_pos + 2] != '\n' {
+				fail(p, .Bare_Carriage_Return, esc_pos + 1, esc_pos + 2)
+				return 0, false
+			}
+			fail(p, .Unknown_Escape, esc_pos, esc_pos + 1)
+			return 0, false
+		}
+		if (ec < 0x20 && ec != '\t' && ec != '\n') || ec == 0x7F {
+			fail(p, .Control_Character_In_String, esc_pos + 1, esc_pos + 2)
+			return 0, false
+		}
 		end := esc_pos + 2
-		if ec == '\n' || ec == '\r' || (ec < 0x20 && ec != '\t') || ec == 0x7F {
+		if ec == '\n' {
 			end = esc_pos + 1
 		} else if ec >= 0x80 {
 			seq := utf8_seq_len(p.s, esc_pos + 1, p.n)

@@ -1,5 +1,6 @@
 package toml
 
+import probe "core/probe"
 import "base:runtime"
 
 Version :: enum u8 {
@@ -250,10 +251,7 @@ Node :: struct {
 #assert(size_of(Node) == 32)
 
 @(private)
-Slot :: struct {
-	tag:  u32,
-	node: u32,
-}
+Slot :: probe.Slot
 #assert(size_of(Slot) == 8)
 
 @(private)
@@ -391,6 +389,7 @@ Parser :: struct {
 	incomplete:    bool,
 	resync_done:   bool,
 	resync_pos:    int,
+	resync_bytes:  int, // read by fail to find resync_pos, not yet counted
 	resync_cache:  Resync_Cache,
 	reread_bytes:  int,
 	max_reached:   int,
@@ -450,6 +449,7 @@ parse_internal :: proc(source: []u8, owned: []u8, options: Options, allocator: r
 	p.incomplete = false
 	p.resync_done = false
 	p.resync_pos = 0
+	p.resync_bytes = 0
 	p.resync_cache = {}
 	p.reread_bytes = 0
 	p.max_reached = 0

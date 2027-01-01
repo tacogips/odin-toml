@@ -3,6 +3,8 @@ package toml
 // Statement parser, table rules, dotted keys, headers, and comments.
 
 import "base:intrinsics"
+import resume "core/resume"
+import table "core/table"
 
 @(private)
 skip_comment :: proc(p: ^Parser, $Between_Stmts: bool, $Recover: bool) -> bool {
@@ -235,7 +237,7 @@ read_dotted_key_value_slow :: #force_no_inline proc(
 
 	last_key := part_key_slice(p, part)
 	existing, slot_idx, tag := find_key_slot(p, target, last_key)
-	if existing != 0 {
+	if table.value_key(found_at(p, existing)) != .Create {
 		p.dup_stmt_key = !in_inline
 		fail(p, .Duplicate_Key, part.start, part.end, node_key_offset_raw(p.s[:p.n], p.escapes, &p.nodes[existing]))
 		return false
@@ -341,73 +343,21 @@ follow_prefix_parts :: proc(
 			existing, slot_idx, tag := find_key_slot(p, cur, key_bytes)
 			if existing != 0 {
 				ex := &p.nodes[existing]
-				if is_header {
-					if ex.kind == .Table {
-						if ex.def == .Inline {
-							fail(p, .Inline_Table_Extended, part_start, part_end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-							return 0, 0, false
-						}
-						depth += 1
-						if depth > p.opts.max_depth {
-							fail(p, .Too_Deep, part_start, part_end)
-							return 0, 0, false
-						}
-						// Implicit, Dotted, or Header: enter.
-						cur = existing
-						nid = next_nid
-						idx += 1
-						continue
-					}
-					if ex.kind == .Array {
-						if ex.def == .Array_Of_Tables {
-							// Enter the array and its last element table (+2 depth levels).
-							depth += 2
-							if depth > p.opts.max_depth {
-								fail(p, .Too_Deep, part_start, part_end)
-								return 0, 0, false
-							}
-							cur = ex.list.last
-							nid = next_nid
-							idx += 1
-							continue
-						}
-						fail(p, .Static_Array_Extended, part_start, part_end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
+				found := found_of(ex)
+				verdict := table.header_part(found) if is_header else table.dotted_part(found)
+				if verdict == .Enter || verdict == .Enter_Last {
+					depth += 2 if verdict == .Enter_Last else 1
+					if depth > p.opts.max_depth {
+						fail(p, .Too_Deep, part_start, part_end)
 						return 0, 0, false
 					}
-					fail(p, .Key_Is_Not_Table, part_start, part_end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-					return 0, 0, false
-				} else {
-					// Dotted key
-					if ex.kind == .Table {
-						switch ex.def {
-						case .Implicit, .Dotted:
-							depth += 1
-							if depth > p.opts.max_depth {
-								fail(p, .Too_Deep, part_start, part_end)
-								return 0, 0, false
-							}
-							cur = existing
-							nid = next_nid
-							idx += 1
-							continue
-						case .Header:
-							fail(p, .Dotted_Key_Into_Defined_Table, part_start, part_end, int(ex.val_pos))
-							return 0, 0, false
-						case .Inline:
-							fail(p, .Inline_Table_Extended, part_start, part_end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-							return 0, 0, false
-						case .Array_Of_Tables, .Static:
-							fail(p, .Key_Is_Not_Table, part_start, part_end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-							return 0, 0, false
-						}
-					}
-					if ex.kind == .Array && ex.def == .Array_Of_Tables {
-						fail(p, .Key_Is_Array_Of_Tables, part_start, part_end, int(ex.val_pos))
-						return 0, 0, false
-					}
-					fail(p, .Key_Is_Not_Table, part_start, part_end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-					return 0, 0, false
+					cur = ex.list.last if verdict == .Enter_Last else existing
+					nid = next_nid
+					idx += 1
+					continue
 				}
+				fail_definition(p, verdict, part_start, part_end, ex)
+				return 0, 0, false
 			}
 			// Check final depth before linking any new intermediate table.
 			rem := prefix_count - idx
@@ -542,7 +492,7 @@ read_key_value_into :: #force_inline proc(p: ^Parser, base_table: u32, depth_bas
 
 	last_key := p.escapes[k_off : k_off + k_len] if k_esc else p.s[k_off : k_off + k_len]
 	existing, slot_idx, tag := find_key_slot(p, base_table, last_key)
-	if existing != 0 {
+	if existing != 0 && table.value_key(found_of(&p.nodes[existing])) != .Create {
 		fail_duplicate_key(p, k_off, k_len, k_esc, existing, !in_inline)
 		return false
 	}
@@ -557,340 +507,6 @@ read_key_value_into :: #force_inline proc(p: ^Parser, base_table: u32, depth_bas
 		return false
 	}
 	return true
-}
-
-@(private)
-read_header :: #force_no_inline proc(p: ^Parser) -> (new_table: u32, is_dup_header: bool, ok: bool) {
-	open_pos := p.i
-	aot := false
-	if open_pos + 1 < p.n && p.s[open_pos + 1] == '[' {
-		aot = true
-		p.i = open_pos + 2
-	} else {
-		p.i = open_pos + 1
-		ws_end := p.i
-		for ws_end < p.n && (p.s[ws_end] == ' ' || p.s[ws_end] == '\t') {
-			ws_end += 1
-		}
-		if ws_end > p.i && ws_end < p.n && p.s[ws_end] == '[' {
-			fail(p, .Split_Header_Brackets, open_pos, ws_end + 1)
-			return 0, false, false
-		}
-	}
-
-	skip_ws(p)
-	if p.i < p.n && p.s[p.i] == ']' {
-		fail(p, .Empty_Header, open_pos, p.i + (2 if aot && p.i + 1 < p.n && p.s[p.i + 1] == ']' else 1))
-		return 0, false, false
-	}
-	if p.i < p.n && p.s[p.i] == '.' {
-		fail(p, .Empty_Key_Part, p.i, p.i)
-		return 0, false, false
-	}
-
-	prefix_head: u32 = NIL
-	prefix_tail: u32 = NIL
-	prefix_count := 0
-	last_part, kok := read_key_part(p, .Empty_Header)
-	if !kok {
-		return 0, false, false
-	}
-	for {
-		skip_ws(p)
-		if p.i >= p.n || p.s[p.i] != '.' {
-			break
-		}
-		if prefix_count + 1 > p.opts.max_depth {
-			fail(p, .Too_Deep, p.i, p.i + 1)
-			return 0, false, false
-		}
-		id, aok := alloc_node(p)
-		if !aok {
-			return 0, false, false
-		}
-		flags: Flags = {.Key_Escaped} if last_part.escaped else {}
-		nd := Node{
-			key_off = last_part.off,
-			key_len = last_part.len,
-			val_pos = u32(last_part.start),
-			next    = NIL,
-			parent  = NIL,
-			kind    = .None,
-			flags   = flags,
-		}
-		nd.text.off = u32(last_part.end)
-		p.nodes[id] = nd
-		if prefix_head == NIL {
-			prefix_head = id
-		} else {
-			p.nodes[prefix_tail].next = id
-		}
-		prefix_tail = id
-		prefix_count += 1
-
-		p.i += 1
-		skip_ws(p)
-		last_part, kok = read_key_part(p, .Empty_Key_Part)
-		if !kok {
-			return 0, false, false
-		}
-	}
-
-	extra_depth := 2 if aot else 1
-	if prefix_count + extra_depth > p.opts.max_depth {
-		fail(p, .Too_Deep, last_part.start, last_part.end)
-		return 0, false, false
-	}
-
-	skip_ws(p)
-	if aot {
-		if p.i >= p.n || p.s[p.i] != ']' {
-			if fail_bad_byte(p, p.i) {
-				return 0, false, false
-			}
-			end_pos := header_eol_pos(p)
-			fail(p, .Unclosed_Header, end_pos, end_pos, open_pos)
-			return 0, false, false
-		}
-		if p.i + 1 >= p.n || p.s[p.i + 1] != ']' {
-			ws_end := p.i + 1
-			for ws_end < p.n && (p.s[ws_end] == ' ' || p.s[ws_end] == '\t') {
-				ws_end += 1
-			}
-			if ws_end < p.n && p.s[ws_end] == ']' {
-				fail(p, .Split_Header_Brackets, p.i, ws_end + 1)
-				return 0, false, false
-			}
-			if fail_bad_byte(p, ws_end) {
-				return 0, false, false
-			}
-			end_pos := header_eol_pos(p)
-			fail(p, .Unclosed_Header, end_pos, end_pos, open_pos)
-			return 0, false, false
-		}
-		p.i += 2
-	} else {
-		if p.i >= p.n || p.s[p.i] != ']' {
-			if fail_bad_byte(p, p.i) {
-				return 0, false, false
-			}
-			end_pos := header_eol_pos(p)
-			fail(p, .Unclosed_Header, end_pos, end_pos, open_pos)
-			return 0, false, false
-		}
-		p.i += 1
-	}
-
-	if !check_eol(p, true) {
-		return 0, false, false
-	}
-
-	// Follow prefix parts from root (node 0), tracking real depth including array levels.
-	target: u32 = 0
-	target_depth := 0
-	if prefix_count > 0 {
-		fok: bool
-		target, target_depth, fok = follow_prefix_parts(
-			p,
-			0,
-			0,
-			prefix_head,
-			prefix_count,
-			extra_depth,
-			true,
-		)
-		if !fok {
-			return 0, false, false
-		}
-	}
-
-	if target_depth + extra_depth > p.opts.max_depth {
-		fail(p, .Too_Deep, last_part.start, last_part.end)
-		return 0, false, false
-	}
-
-	if !reserve_nodes(p, 2 if aot else 1) {
-		return 0, false, false
-	}
-	last_key := part_key_slice(p, last_part)
-	existing, slot_idx, tag := find_key_slot(p, target, last_key)
-
-	if aot {
-		if existing != 0 {
-			ex := &p.nodes[existing]
-			if ex.kind == .Array && ex.def == .Array_Of_Tables {
-				elem_id, aok := alloc_node(p)
-				if !aok {
-					return 0, false, false
-				}
-				p.nodes[elem_id] = Node{
-					val_pos = u32(open_pos),
-					parent  = NIL,
-					kind    = .Table,
-					def     = .Header,
-				}
-				link_child(p, existing, elem_id)
-				return elem_id, false, true
-			}
-			if ex.kind == .Table {
-				fail(p, .Key_Is_Table, last_part.start, last_part.end, int(ex.val_pos))
-				return 0, false, false
-			}
-			if ex.kind == .Array {
-				fail(p, .Static_Array_Extended, last_part.start, last_part.end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-				return 0, false, false
-			}
-			fail(p, .Key_Is_Not_Table, last_part.start, last_part.end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-			return 0, false, false
-		}
-		// New array of tables + first element.
-		arr_id, aok1 := alloc_node(p)
-		if !aok1 {
-			return 0, false, false
-		}
-		elem_id, aok2 := alloc_node(p)
-		if !aok2 {
-			return 0, false, false
-		}
-		flags: Flags = {.Key_Escaped} if last_part.escaped else {}
-		p.nodes[arr_id] = Node{
-			key_off = last_part.off,
-			key_len = last_part.len,
-			val_pos = u32(open_pos),
-			parent  = NIL,
-			kind    = .Array,
-			def     = .Array_Of_Tables,
-			flags   = flags,
-		}
-		if !add_child_node(p, target, arr_id, slot_idx, tag) {
-			return 0, false, false
-		}
-		p.nodes[elem_id] = Node{
-			val_pos = u32(open_pos),
-			parent  = NIL,
-			kind    = .Table,
-			def     = .Header,
-		}
-		link_child(p, arr_id, elem_id)
-		return elem_id, false, true
-	}
-
-	// Standard table header [t].
-	if existing != 0 {
-		ex := &p.nodes[existing]
-		if ex.kind == .Table {
-			switch ex.def {
-			case .Implicit:
-				ex.def = .Header
-				ex.val_pos = u32(open_pos)
-				return existing, false, true
-			case .Header:
-				fail(p, .Duplicate_Table, last_part.start, last_part.end, int(ex.val_pos))
-				return existing, true, false
-			case .Dotted:
-				fail(p, .Table_Defined_By_Dotted_Key, last_part.start, last_part.end, int(ex.val_pos))
-				return 0, false, false
-			case .Inline:
-				fail(p, .Inline_Table_Extended, last_part.start, last_part.end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-				return 0, false, false
-			case .Array_Of_Tables, .Static:
-				fail(p, .Key_Is_Not_Table, last_part.start, last_part.end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-				return 0, false, false
-			}
-		}
-		if ex.kind == .Array && ex.def == .Array_Of_Tables {
-			fail(p, .Key_Is_Array_Of_Tables, last_part.start, last_part.end, int(ex.val_pos))
-			return 0, false, false
-		}
-		fail(p, .Key_Is_Not_Table, last_part.start, last_part.end, node_key_offset_raw(p.s[:p.n], p.escapes, ex))
-		return 0, false, false
-	}
-
-	tbl_id, aok := alloc_node(p)
-	if !aok {
-		return 0, false, false
-	}
-	flags: Flags = {.Key_Escaped} if last_part.escaped else {}
-	p.nodes[tbl_id] = Node{
-		key_off = last_part.off,
-		key_len = last_part.len,
-		val_pos = u32(open_pos),
-		parent  = NIL,
-		kind    = .Table,
-		def     = .Header,
-		flags   = flags,
-	}
-	if !add_child_node(p, target, tbl_id, slot_idx, tag) {
-		return 0, false, false
-	}
-	return tbl_id, false, true
-}
-
-@(private)
-header_eol_pos :: proc "contextless" (p: ^Parser) -> int {
-	j := p.i
-	for j < p.n && p.s[j] != '\n' && p.s[j] != '\r' {
-		j += 1
-	}
-	return j
-}
-
-@(private)
-make_bad_header_table :: proc(p: ^Parser, open_pos: int) -> u32 {
-	id, ok := alloc_node(p)
-	if !ok {
-		return 0
-	}
-	// Extract text between outer brackets without leading/trailing blanks.
-	start := open_pos + 1
-	aot := start < p.n && p.s[start] == '['
-	if aot {
-		start += 1
-	}
-	end := start
-	in_q: u8 = 0
-	for end < p.n {
-		c := p.s[end]
-		if c == '\n' || c == '\r' {
-			break
-		}
-		if in_q != 0 {
-			if in_q == '"' && c == '\\' && end + 1 < p.n {
-				end += 2
-				continue
-			}
-			if c == in_q {
-				in_q = 0
-			}
-			end += 1
-			continue
-		}
-		if c == '"' || c == '\'' {
-			in_q = c
-			end += 1
-			continue
-		}
-		if c == '#' || c == ']' {
-			break
-		}
-		end += 1
-	}
-	for start < end && (p.s[start] == ' ' || p.s[start] == '\t') {
-		start += 1
-	}
-	for end > start && (p.s[end - 1] == ' ' || p.s[end - 1] == '\t') {
-		end -= 1
-	}
-	p.nodes[id] = Node{
-		key_off = u32(start),
-		key_len = u32(end - start),
-		val_pos = u32(open_pos),
-		parent  = NIL,
-		kind    = .Table,
-		def     = .Header,
-		flags   = {.Bad_Header},
-	}
-	return id
 }
 
 @(private)
@@ -925,7 +541,7 @@ parse_document :: proc(p: ^Parser) {
 parse_document_loop :: proc(p: ^Parser, $Recover: bool) {
 	when Recover {
 		in_dup_table := false
-		work_limit := 32 * p.n + 1024 * 1024
+		work_limit := int(resume.work_limit(u64(p.n)))
 	}
 
 	for {
@@ -1024,10 +640,6 @@ parse_document_loop :: proc(p: ^Parser, $Recover: bool) {
 				if p.i > p.max_reached {
 					p.max_reached = p.i
 				}
-				if p.reread_bytes > work_limit {
-					p.incomplete = true
-					return
-				}
 				continue
 			}
 			rollback_statement(p)
@@ -1038,6 +650,56 @@ parse_document_loop :: proc(p: ^Parser, $Recover: bool) {
 			return
 		}
 	}
+}
+
+// Node 0 is the root and never a child: 0 says that nothing was found.
+@(private)
+found_at :: #force_inline proc(p: ^Parser, existing: u32) -> table.Found {
+	return found_of(&p.nodes[existing]) if existing != 0 else .Nothing
+}
+
+@(private)
+found_of :: #force_inline proc(n: ^Node) -> table.Found {
+	if n.kind == .Table {
+		#partial switch n.def {
+		case .Implicit:
+			return .Implicit
+		case .Dotted:
+			return .Dotted
+		case .Inline:
+			return .Inline
+		}
+		return .Header
+	}
+	if n.kind == .Array {
+		return .Tables if n.def == .Array_Of_Tables else .Static
+	}
+	return .Scalar
+}
+
+@(private, cold)
+fail_definition :: #force_no_inline proc(p: ^Parser, v: table.Verdict, start, end: int, ex: ^Node) {
+	kind: Error_Kind
+	at_value := false // point at the header or table that made it, otherwise at its key
+	#partial switch v {
+	case .Duplicate_Table:
+		kind, at_value = .Duplicate_Table, true
+	case .Table_Defined_By_Dotted_Key:
+		kind, at_value = .Table_Defined_By_Dotted_Key, true
+	case .Dotted_Key_Into_Defined_Table:
+		kind, at_value = .Dotted_Key_Into_Defined_Table, true
+	case .Key_Is_Array_Of_Tables:
+		kind, at_value = .Key_Is_Array_Of_Tables, true
+	case .Key_Is_Table:
+		kind, at_value = .Key_Is_Table, true
+	case .Inline_Table_Extended:
+		kind = .Inline_Table_Extended
+	case .Static_Array_Extended:
+		kind = .Static_Array_Extended
+	case:
+		kind = .Key_Is_Not_Table
+	}
+	fail(p, kind, start, end, int(ex.val_pos) if at_value else node_key_offset_raw(p.s[:p.n], p.escapes, ex))
 }
 
 

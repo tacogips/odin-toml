@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "time": {"limit": 180},
+ "models": {
+  "specs/table_spec.qnt": [
+   {"main": "table_spec", "invariant": "safe", "samples": 2000, "traces": 300, "steps": 20, "seed": 42,
+    "refute": ["no_dotted_into_defined", "no_defined_by_dotted", "no_open", "no_key_is_list"]},
+   {"main": "table_check_spec", "verify": ["safe"], "samples": 100, "steps": 4, "seed": 42}
+  ],
+  "specs/recover_spec.qnt": [
+   {"main": "recover_spec", "invariant": "safe", "samples": 2000, "traces": 300, "steps": 12, "seed": 42,
+    "refute": ["never_stops", "never_silent", "never_after_open", "never_lost"]},
+   {"main": "recover_check_spec", "verify": ["safe"], "samples": 100, "steps": 4, "seed": 42, "refute": ["never_spent"]}
+  ]
+ },
+ "replays": {
+  "tests/replay/table": {"models": ["specs/table_spec.qnt"], "inputs": []},
+  "tests/replay/recover": {"models": ["specs/recover_spec.qnt"], "inputs": []}
+ }
+}

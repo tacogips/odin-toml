@@ -1,0 +1,7 @@
+{
+  "core_mapped_pct": 100.0,
+  "core_mutants_killed_pct": 95.0,
+  "core_branches_pct": 95.0,
+  "library_file_branches_pct": 90.0,
+  "lean_audit_problems": 0
+}

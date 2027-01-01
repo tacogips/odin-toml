@@ -1,5 +1,7 @@
 package toml
 
+import scan "core/scan"
+
 // Byte-by-byte table-driven scanner, strict UTF-8 validation, structural counting,
 // and newline counting. No SIMD, no processor-specific branches.
 
@@ -81,56 +83,37 @@ skip_ws :: #force_inline proc "contextless" (p: ^Parser) {
 // or 0 if s[i] is not the start of a valid sequence within [i, e).
 @(private)
 utf8_seq_len :: proc "contextless" (s: [^]u8, i, e: int) -> int {
+	context = {} // for core/, which never uses it
 	if i >= e {
 		return 0
 	}
 	c := s[i]
-	if c < 0x80 {
-		return 1
-	}
-	if c >= 0xC2 && c < 0xE0 {
-		if i + 2 <= e && (s[i + 1] & 0xC0) == 0x80 {
-			return 2
-		}
+	want := int(scan.lead_len(c))
+	if want == 0 || i + want > e {
 		return 0
 	}
-	if c >= 0xE0 && c < 0xF0 {
-		if i + 3 <= e {
-			b1, b2 := s[i + 1], s[i + 2]
-			if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
-				if (c == 0xE0 && b1 < 0xA0) || (c == 0xED && b1 >= 0xA0) {
-					return 0
-				}
-				return 3
-			}
-		}
-		return 0
+	switch want {
+	case 2:
+		return 2 if scan.cont(s[i + 1]) else 0
+	case 3:
+		return 3 if scan.three_ok(c, s[i + 1], s[i + 2]) else 0
+	case 4:
+		return 4 if scan.four_ok(c, s[i + 1], s[i + 2], s[i + 3]) else 0
 	}
-	if c >= 0xF0 && c < 0xF5 {
-		if i + 4 <= e {
-			b1, b2, b3 := s[i + 1], s[i + 2], s[i + 3]
-			if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
-				if (c == 0xF0 && b1 < 0x90) || (c == 0xF4 && b1 >= 0x90) {
-					return 0
-				}
-				return 4
-			}
-		}
-		return 0
-	}
-	return 0
+	return want
 }
 
 // bad_utf8_end returns the end offset of an invalid UTF-8 run starting at i:
 // the bad byte plus up to 3 directly following 10xxxxxx continuation bytes (4 at most).
 @(private)
 bad_utf8_end :: proc "contextless" (s: [^]u8, i, n: int) -> int {
+	context = {} // for core/, which never uses it
 	if i >= n {
 		return n
 	}
 	e := i + 1
 	lim := min(i + 4, n)
-	for e < lim && (s[e] & 0xC0) == 0x80 {
+	for e < lim && scan.cont(s[e]) {
 		e += 1
 	}
 	return e
@@ -140,6 +123,7 @@ bad_utf8_end :: proc "contextless" (s: [^]u8, i, n: int) -> int {
 // DEL, Quote, '\\' when Escapes is true, or invalid UTF-8) or end of input.
 @(private)
 next_stop :: #force_inline proc "contextless" (p: ^Parser, i: int, $Quote: u8, $Escapes: bool) -> int {
+	context = {} // for core/, which never uses it
 	s := p.s
 	n := p.n
 	j := i
@@ -158,7 +142,7 @@ next_stop :: #force_inline proc "contextless" (p: ^Parser, i: int, $Quote: u8, $
 			continue
 		}
 		if cls == 2 {
-			if j + 3 <= n && ((s[j + 1] ~ 0x80) | (s[j + 2] ~ 0x80)) < 0x40 {
+			if j + 3 <= n && scan.both_cont(s[j + 1], s[j + 2]) {
 				j += 3
 				continue
 			}

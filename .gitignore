@@ -15,3 +15,5 @@ mise.local.toml
 .DS_Store
 __pycache__/
 *.pyc
+/quint-odin/
+/.coverage-cache/

@@ -18,3 +18,19 @@ jobs:
           git -C "$RUNNER_TEMP/toml-test" checkout 96fd088448ec0f4d9f061c730ed7854399c46faf
           echo "TOML_TEST_DIR=$RUNNER_TEMP/toml-test" >> "$GITHUB_ENV"
       - run: mise run test
+
+  formal:
+    if: vars.RAVEN_BIN != '' && github.event_name == 'push'
+    runs-on: [self-hosted, macOS]
+    env:
+      RAVEN_BIN: ${{ vars.RAVEN_BIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - name: Checkout toml-test at fixed commit
+        run: |
+          git clone https://github.com/toml-lang/toml-test.git "$RUNNER_TEMP/toml-test"
+          git -C "$RUNNER_TEMP/toml-test" checkout 96fd088448ec0f4d9f061c730ed7854399c46faf
+          echo "TOML_TEST_DIR=$RUNNER_TEMP/toml-test" >> "$GITHUB_ENV"
+      - run: mise run verify:formal
+      - run: mise run coverage

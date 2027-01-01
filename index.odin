@@ -2,6 +2,7 @@ package toml
 
 import "base:intrinsics"
 import "base:runtime"
+import probe "core/probe"
 
 @(private)
 HASH_A :: u64(0x6c6d6f746e69646f) // "odintoml" little-endian
@@ -178,11 +179,8 @@ free_nodes :: proc(nodes: []Node, slots: []Slot, joined: bool, allocator: runtim
 
 @(private)
 slots_for :: proc "contextless" (keys: int) -> int {
-	c := 64
-	for c < 2 * keys {
-		c *= 2
-	}
-	return c
+	context = {} // for core/, which never uses it
+	return int(probe.slots_for(u64(keys)))
 }
 
 // Runs at most once: the counts from the start of the statement are true upper bounds.
@@ -378,7 +376,7 @@ slot_put :: #force_inline proc(p: ^Parser, h: u32, node_id: u32) -> int {
 	idx := h & mask
 	probes := 0
 	for p.slots[idx].node != 0 {
-		idx = (idx + 1) & mask
+		idx = probe.next_slot(idx, mask)
 		probes += 1
 	}
 	p.slots[idx] = Slot{tag = h, node = node_id}
@@ -470,18 +468,18 @@ find_key_slot :: #force_inline proc(p: ^Parser, table_id: u32, key: []u8) -> (ex
 					h = siphash_1_3(p.sip_key, table_id, key)
 					idx = h & mask
 					for p.slots[idx].node != 0 {
-						idx = (idx + 1) & mask
+						idx = probe.next_slot(idx, mask)
 					}
 				}
 				return 0, idx, h
 			}
-			if s.tag == h {
+			if probe.ends(s, h) {
 				n := &p.nodes[s.node]
 				if n.parent == table_id && bytes_equal(node_key_slice(src, p.escapes, n), key) {
 					return s.node, idx, h
 				}
 			}
-			idx = (idx + 1) & mask
+			idx = probe.next_slot(idx, mask)
 			probes += 1
 		}
 	}
@@ -530,6 +528,7 @@ add_child_node :: #force_inline proc(p: ^Parser, parent_id, child_id: u32, slot_
 // lookup_in_doc searches table_id inside a finished Document.
 @(private)
 lookup_in_doc :: proc "contextless" (doc: ^Document, table_id: u32, key: []u8) -> u32 {
+	context = {} // for core/, which never uses it
 	t := &doc.nodes[table_id]
 	if t.list.count > INDEX_THRESHOLD && len(doc.slots) > 0 {
 		h := hash_key(doc.sip, doc.sip_key, table_id, key)
@@ -537,16 +536,18 @@ lookup_in_doc :: proc "contextless" (doc: ^Document, table_id: u32, key: []u8) -
 		idx := h & mask
 		for {
 			s := doc.slots[idx]
+			if !probe.ends(s, h) {
+				idx = probe.next_slot(idx, mask)
+				continue
+			}
 			if s.node == 0 {
 				return 0
 			}
-			if s.tag == h {
-				n := &doc.nodes[s.node]
-				if n.parent == table_id && bytes_equal(node_key_slice(doc.source, doc.escapes, n), key) {
-					return s.node
-				}
+			n := &doc.nodes[s.node]
+			if n.parent == table_id && bytes_equal(node_key_slice(doc.source, doc.escapes, n), key) {
+				return s.node
 			}
-			idx = (idx + 1) & mask
+			idx = probe.next_slot(idx, mask)
 		}
 	}
 	if t.list.count == 0 {
@@ -586,7 +587,7 @@ rollback_statement :: proc(p: ^Parser) {
 						found_slot = idx
 						break
 					}
-					idx = (idx + 1) & mask
+					idx = probe.next_slot(idx, mask)
 				}
 				n.next = found_slot
 			}

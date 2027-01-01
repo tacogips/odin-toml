@@ -163,7 +163,19 @@ main :: proc() {
 		} else {
 			invalid_n += 1
 			mix(&digest, u64(len(errs)))
+			min_stmt := 3 if (n >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) else 0
+			prev_stmt := -1
 			for e in errs {
+				if opts.recover {
+					// Precondition of Resume.total: every error's statement line start is at the
+					// beginning of a line (or BOM end / EOF) and strictly advances across restarts.
+					at_line_start := e.statement == min_stmt || e.statement == n || (e.statement > 0 && e.statement < n && buf[e.statement - 1] == '\n')
+					if !at_line_start || e.statement <= prev_stmt {
+						fmt.eprintf("FUZZ RESYNC INVARIANT FAILED at iter %d: stmt=%d prev=%d n=%d\n", iter, e.statement, prev_stmt, n)
+						os.exit(1)
+					}
+					prev_stmt = e.statement
+				}
 				_ = toml.error_details(&doc, e)
 				p := toml.error_path(path_buf[:], &doc, e)
 				f := toml.format_error(err_buf[:], &doc, e, "fuzz.toml")

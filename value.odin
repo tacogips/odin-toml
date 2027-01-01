@@ -1,5 +1,6 @@
 package toml
 
+import num "core/num"
 import "core:math"
 import "core:strconv"
 
@@ -314,6 +315,15 @@ read_number_or_date :: #force_inline proc(p: ^Parser, node_id: u32) -> bool {
 }
 
 @(private, cold)
+fail_number :: #force_no_inline proc(p: ^Parser, kind: Error_Kind, pos, tok_end: int) -> bool {
+	if fail_bad_byte(p, tok_end) {
+		return false
+	}
+	fail(p, kind, pos, tok_end)
+	return false
+}
+
+@(private, cold)
 read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> bool {
 	pos := p.i
 	c := p.s[pos]
@@ -372,19 +382,16 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 		idx = 1
 	}
 	if idx == len(tok) {
-		fail(p, .Missing_Digits, pos, tok_end)
-		return false
+		return fail_number(p, .Missing_Digits, pos, tok_end)
 	}
 	if tok[idx] == '0' && idx + 1 < len(tok) {
 		p2 := tok[idx + 1]
 		if p2 == 'x' || p2 == 'o' || p2 == 'b' || p2 == 'X' || p2 == 'O' || p2 == 'B' {
 			if signed {
-				fail(p, .Signed_Prefixed_Integer, pos, tok_end)
-				return false
+				return fail_number(p, .Signed_Prefixed_Integer, pos, tok_end)
 			}
 			if p2 == 'X' || p2 == 'O' || p2 == 'B' {
-				fail(p, .Uppercase_Prefix, pos, tok_end)
-				return false
+				return fail_number(p, .Uppercase_Prefix, pos, tok_end)
 			}
 			return validate_prefixed_int(p, node_id, pos, tok_end, p2)
 		}
@@ -392,31 +399,23 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 
 	// Decimal integer or float.
 	if tok[idx] == '.' {
-		fail(p, .Missing_Integer_Part, pos, tok_end)
-		return false
+		return fail_number(p, .Missing_Integer_Part, pos, tok_end)
 	}
 	if tok[idx] == '_' {
-		fail(p, .Misplaced_Underscore, pos, tok_end)
-		return false
+		return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 	}
 	if !is_digit(tok[idx]) {
 		if signed && (ascii_eq_ci(tok[1:], "inf") || ascii_eq_ci(tok[1:], "nan")) {
-			if tok_end < p.n && fail_bad_byte(p, tok_end) {
-				return false
-			}
-			fail(p, .Wrong_Case_Keyword, pos, tok_end)
-			return false
+			return fail_number(p, .Wrong_Case_Keyword, pos, tok_end)
 		}
-		fail(p, .Invalid_Digit, pos, tok_end)
-		return false
+		return fail_number(p, .Invalid_Digit, pos, tok_end)
 	}
 
 	// Leading zero check on integer part.
 	if tok[idx] == '0' && idx + 1 < len(tok) {
 		next_ch := tok[idx + 1]
 		if is_digit(next_ch) || next_ch == '_' {
-			fail(p, .Leading_Zero, pos, tok_end)
-			return false
+			return fail_number(p, .Leading_Zero, pos, tok_end)
 		}
 	}
 
@@ -430,8 +429,7 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 			k += 1
 		} else if ch == '_' {
 			if prev_us {
-				fail(p, .Misplaced_Underscore, pos, tok_end)
-				return false
+				return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 			}
 			prev_us = true
 			k += 1
@@ -440,8 +438,7 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 		}
 	}
 	if prev_us {
-		fail(p, .Misplaced_Underscore, pos, tok_end)
-		return false
+		return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 	}
 
 	is_float := false
@@ -450,16 +447,13 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 		is_float = true
 		k += 1
 		if k >= len(tok) {
-			fail(p, .Missing_Fraction, pos, tok_end)
-			return false
+			return fail_number(p, .Missing_Fraction, pos, tok_end)
 		}
 		if tok[k] == '_' {
-			fail(p, .Misplaced_Underscore, pos, tok_end)
-			return false
+			return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 		}
 		if !is_digit(tok[k]) {
-			fail(p, .Missing_Fraction, pos, tok_end)
-			return false
+			return fail_number(p, .Missing_Fraction, pos, tok_end)
 		}
 		prev_us = false
 		for k < len(tok) {
@@ -469,8 +463,7 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 				k += 1
 			} else if ch == '_' {
 				if prev_us {
-					fail(p, .Misplaced_Underscore, pos, tok_end)
-					return false
+					return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 				}
 				prev_us = true
 				k += 1
@@ -479,8 +472,7 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 			}
 		}
 		if prev_us {
-			fail(p, .Misplaced_Underscore, pos, tok_end)
-			return false
+			return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 		}
 	}
 
@@ -492,16 +484,13 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 			k += 1
 		}
 		if k >= len(tok) {
-			fail(p, .Missing_Exponent, pos, tok_end)
-			return false
+			return fail_number(p, .Missing_Exponent, pos, tok_end)
 		}
 		if tok[k] == '_' {
-			fail(p, .Misplaced_Underscore, pos, tok_end)
-			return false
+			return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 		}
 		if !is_digit(tok[k]) {
-			fail(p, .Missing_Exponent, pos, tok_end)
-			return false
+			return fail_number(p, .Missing_Exponent, pos, tok_end)
 		}
 		prev_us = false
 		for k < len(tok) {
@@ -511,8 +500,7 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 				k += 1
 			} else if ch == '_' {
 				if prev_us {
-					fail(p, .Misplaced_Underscore, pos, tok_end)
-					return false
+					return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 				}
 				prev_us = true
 				k += 1
@@ -521,14 +509,12 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 			}
 		}
 		if prev_us {
-			fail(p, .Misplaced_Underscore, pos, tok_end)
-			return false
+			return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 		}
 	}
 
 	if k < len(tok) {
-		fail(p, .Invalid_Digit, pos, tok_end)
-		return false
+		return fail_number(p, .Invalid_Digit, pos, tok_end)
 	}
 
 	// Check trailing non-token characters immediately attached (e.g. 123abc or 123!).
@@ -566,12 +552,10 @@ read_number_or_date_slow :: #force_no_inline proc(p: ^Parser, node_id: u32) -> b
 validate_prefixed_int :: proc(p: ^Parser, node_id: u32, pos, tok_end: int, prefix: u8) -> bool {
 	tok := p.s[pos:tok_end]
 	if len(tok) <= 2 {
-		fail(p, .Missing_Digits, pos, tok_end)
-		return false
+		return fail_number(p, .Missing_Digits, pos, tok_end)
 	}
 	if tok[2] == '_' {
-		fail(p, .Misplaced_Underscore, pos, tok_end)
-		return false
+		return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 	}
 
 	base: u64 = 16 if prefix == 'x' else (8 if prefix == 'o' else 2)
@@ -585,49 +569,28 @@ validate_prefixed_int :: proc(p: ^Parser, node_id: u32, pos, tok_end: int, prefi
 		ch := tok[k]
 		if ch == '_' {
 			if prev_us {
-				fail(p, .Misplaced_Underscore, pos, tok_end)
-				return false
+				return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 			}
 			prev_us = true
 			continue
 		}
 		prev_us = false
-		d: u64 = 0
-		valid := false
-		if base == 16 {
-			dv, ok := is_hex_digit(ch)
-			d, valid = u64(dv), ok
-		} else if base == 8 {
-			if ch >= '0' && ch <= '7' {
-				d = u64(ch - '0')
-				valid = true
-			}
-		} else {
-			if ch == '0' || ch == '1' {
-				d = u64(ch - '0')
-				valid = true
-			}
-		}
-		if !valid {
-			fail(p, .Invalid_Digit, pos, tok_end)
-			return false
+		d := u64(num.digit_of(ch))
+		if d >= base {
+			return fail_number(p, .Invalid_Digit, pos, tok_end)
 		}
 		has_digit = true
 		if !overflow {
-			if val > (max_u64 - d) / base {
-				overflow = true
-			} else {
-				val = val * base + d
-			}
+			acc := num.push_digit(val, base, d, max_u64)
+			val = acc.value
+			overflow = acc.status == .Overflow
 		}
 	}
 	if prev_us {
-		fail(p, .Misplaced_Underscore, pos, tok_end)
-		return false
+		return fail_number(p, .Misplaced_Underscore, pos, tok_end)
 	}
 	if !has_digit {
-		fail(p, .Missing_Digits, pos, tok_end)
-		return false
+		return fail_number(p, .Missing_Digits, pos, tok_end)
 	}
 	if tok_end < p.n && !is_value_end(p.s[tok_end]) {
 		if fail_bad_byte(p, tok_end) {
@@ -850,7 +813,8 @@ read_inline_table :: proc(p: ^Parser, node_id: u32, depth: int) -> bool {
 // --- Late value conversions (shared by parser validation and accessors) ---
 
 @(private)
-parse_int_value :: proc "contextless" (raw: []u8) -> (i64, bool) {
+parse_int_value :: #force_no_inline proc "contextless" (raw: []u8) -> (i64, bool) {
+	context = {} // for core/, which never uses it
 	if len(raw) == 0 {
 		return 0, false
 	}
@@ -877,27 +841,11 @@ parse_int_value :: proc "contextless" (raw: []u8) -> (i64, bool) {
 		}
 	}
 	limit: u64 = (u64(1) << 63) if neg else u64(max(i64))
-	val: u64 = 0
-	for ; i < len(raw); i += 1 {
-		ch := raw[i]
-		if ch == '_' {
-			continue
-		}
-		d: u64
-		if ch >= '0' && ch <= '9' {
-			d = u64(ch - '0')
-		} else if ch >= 'a' && ch <= 'f' {
-			d = u64(ch - 'a' + 10)
-		} else if ch >= 'A' && ch <= 'F' {
-			d = u64(ch - 'A' + 10)
-		} else {
-			return 0, false
-		}
-		if val > (limit - d) / base {
-			return 0, false
-		}
-		val = val * base + d
+	acc := num.digits(raw, u64(i), base, limit)
+	if acc.status != .Ok {
+		return 0, false
 	}
+	val := acc.value
 	if neg {
 		if val == (u64(1) << 63) {
 			return min(i64), true

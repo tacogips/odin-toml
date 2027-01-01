@@ -1,0 +1,7 @@
+{
+  "spec": "specs/table_spec.qnt",
+  "module": "table_spec",
+  "package": "main",
+  "prefix": "table",
+  "action": { "var": "last" }
+}

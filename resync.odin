@@ -1,5 +1,7 @@
 package toml
 
+import resume "core/resume"
+
 // Cold resynchronization scanner for error recovery and unclosed construct detection.
 // Uses a fixed 1024-entry bracket stack plus an overflow counter (so deeply nested inputs
 // never allocate or panic) and measures indentation from the start of S's line.
@@ -645,43 +647,31 @@ resync_step8 :: proc "contextless" (s: []u8, r_in: int, cache: ^Resync_Cache = n
 
 @(private)
 recover_after_error :: proc(p: ^Parser, work_limit: int) -> bool {
-	if int(p.err_len) >= p.opts.max_errors {
+	st := resume.State{reread = u64(p.reread_bytes), errors = u64(p.err_len)}
+	line, next_line, wanted, looked: int
+	if int(p.err_len) < p.opts.max_errors { // otherwise reading stops, wherever the next start would be
+		p.max_reached = max(p.max_reached, p.i)
+		line = line_start_of(p, p.stmt_start)
+		wanted, looked = p.resync_pos, p.resync_bytes
+		if !p.resync_done {
+			wanted, _, _, looked = resync(p.s[:p.n], line, &p.resync_cache)
+			looked += p.resync_bytes
+		}
+		p.resync_bytes = 0
+		next_line = line
+		for next_line < p.n && p.s[next_line] != '\n' {
+			next_line += 1
+		}
+		next_line = min(next_line + 1, p.n)
+	}
+	st.start = u64(line)
+	resume.after_error(&st, u64(line), u64(next_line), u64(wanted), u64(looked), u64(p.max_reached), u64(work_limit), u64(p.opts.max_errors))
+	p.reread_bytes = int(st.reread)
+	if st.stopped {
 		p.incomplete = true
 		return false
 	}
-	if p.i > p.max_reached {
-		p.max_reached = p.i
-	}
-	stmt_ls := line_start_of(p, p.stmt_start)
-	restart: int
-	bytes_read: int
-	if p.resync_done {
-		restart = p.resync_pos
-	} else {
-		r, _, _, br := resync(p.s[:p.n], stmt_ls, &p.resync_cache)
-		restart = r
-		bytes_read = br
-	}
-	if restart <= stmt_ls {
-		// Always guarantee forward progress past the broken line.
-		j := stmt_ls
-		for j < p.n && p.s[j] != '\n' {
-			j += 1
-		}
-		if j < p.n {
-			j += 1
-		}
-		restart = j
-	}
-	p.reread_bytes += bytes_read
-	if p.max_reached > restart {
-		p.reread_bytes += p.max_reached - restart
-	}
-	if p.reread_bytes > work_limit {
-		p.incomplete = true
-		return false
-	}
-	p.i = restart
+	p.i = int(st.start)
 	return p.i < p.n
 }
 
@@ -723,7 +713,7 @@ fail :: #force_no_inline proc(p: ^Parser, kind: Error_Kind, start, end: int, rel
 		restart, unclosed, open_pos, open_kind, bytes_read := resync_full(p.s[:p.n], stmt_ls, &p.resync_cache)
 		p.resync_done = true
 		p.resync_pos = restart
-		p.reread_bytes += bytes_read
+		p.resync_bytes += bytes_read
 		if unclosed && (err.start >= restart || err.kind == .Newline_Needs_TOML_1_1) {
 			err.kind = open_kind
 			err.related = open_pos

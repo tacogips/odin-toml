@@ -235,6 +235,8 @@ test_all_error_kinds :: proc(t: ^testing.T) {
 	}
 
 	seen: [Error_Kind]bool
+	fmt_buf: [512]u8
+	path_buf: [128]u8
 	for c in cases {
 		doc, errs := parse(transmute([]u8)c.src, Options{version = c.ver})
 		testing.expectf(t, len(errs) == 1, "%s: expected 1 error, got %d", c.name, len(errs))
@@ -245,9 +247,21 @@ test_all_error_kinds :: proc(t: ^testing.T) {
 			if c.related {
 				testing.expectf(t, errs[0].related >= 0, "%s: expected related >= 0", c.name)
 			}
+			det := error_details(&doc, errs[0])
+			testing.expectf(t, len(det.expected) > 0, "%s: empty expected text", c.name)
+			testing.expectf(t, len(error_message(errs[0].kind)) > 0, "%s: empty error message", c.name)
+			_ = error_path(path_buf[:], &doc, errs[0])
+			formatted := format_error(fmt_buf[:], &doc, errs[0])
+			testing.expectf(t, len(formatted) > 0, "%s: empty formatted error", c.name)
 			seen[errs[0].kind] = true
 		}
 		destroy(&doc)
+	}
+
+	// Verify static error messages and expected texts directly as well.
+	for sk in ([3]Error_Kind{.Out_Of_Memory, .File_Unreadable, .Too_Large}) {
+		testing.expect(t, len(error_message(sk)) > 0)
+		testing.expect_value(t, expected_text(sk), "")
 	}
 
 	// Test General error kinds separately: Too_Large, Too_Deep, File_Unreadable
@@ -262,6 +276,14 @@ test_all_error_kinds :: proc(t: ^testing.T) {
 		s := "a = [[[1]]]"
 		doc, errs := parse(transmute([]u8)s, Options{max_depth = 2})
 		testing.expect(t, len(errs) == 1 && errs[0].kind == .Too_Deep)
+		if len(errs) == 1 {
+			det := error_details(&doc, errs[0])
+			testing.expect_value(t, det.expected, "shallower nesting")
+			testing.expect_value(t, error_message(errs[0].kind), "nesting exceeds maximum depth")
+			_ = error_path(path_buf[:], &doc, errs[0])
+			formatted := format_error(fmt_buf[:], &doc, errs[0])
+			testing.expect(t, len(formatted) > 0)
+		}
 		seen[.Too_Deep] = true
 		destroy(&doc)
 	}

@@ -1,0 +1,7 @@
+{
+  "spec": "specs/recover_spec.qnt",
+  "module": "recover_spec",
+  "package": "main",
+  "prefix": "recover",
+  "action": { "var": "last" }
+}

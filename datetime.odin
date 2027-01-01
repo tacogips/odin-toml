@@ -1,24 +1,8 @@
 package toml
 
+import num "core/num"
+
 // RFC 3339 / TOML 1.0 & 1.1 date and time validation and late parsing.
-
-@(private)
-is_leap_year :: #force_inline proc "contextless" (y: u16) -> bool {
-	return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
-}
-
-@(private)
-days_in_month :: proc "contextless" (y: u16, m: u8) -> u8 {
-	switch m {
-	case 1, 3, 5, 7, 8, 10, 12:
-		return 31
-	case 4, 6, 9, 11:
-		return 30
-	case 2:
-		return 29 if is_leap_year(y) else 28
-	}
-	return 0
-}
 
 @(private)
 read_two_digits :: #force_inline proc "contextless" (s: [^]u8, i, n: int) -> (u8, bool) {
@@ -51,20 +35,24 @@ validate_time_part :: proc(p: ^Parser, start: int, tok_start: int, err_end: int)
 	j := start
 	hh, hok := read_two_digits(p.s, j, p.n)
 	if !hok || j + 2 >= p.n || p.s[j + 2] != ':' {
-		fail(p, .Invalid_Time_Format, tok_start, err_end)
+		if !fail_bad_byte(p, err_end) {
+			fail(p, .Invalid_Time_Format, tok_start, err_end)
+		}
 		return 0, false
 	}
-	if hh > 23 {
+	if num.time_error(hh, 0, 0) != .None {
 		fail(p, .Hour_Out_Of_Range, j, j + 2)
 		return 0, false
 	}
 	j += 3
 	mm, mok := read_two_digits(p.s, j, p.n)
 	if !mok {
-		fail(p, .Invalid_Time_Format, tok_start, err_end)
+		if !fail_bad_byte(p, err_end) {
+			fail(p, .Invalid_Time_Format, tok_start, err_end)
+		}
 		return 0, false
 	}
-	if mm > 59 {
+	if num.time_error(hh, mm, 0) != .None {
 		fail(p, .Minute_Out_Of_Range, j, j + 2)
 		return 0, false
 	}
@@ -74,10 +62,12 @@ validate_time_part :: proc(p: ^Parser, start: int, tok_start: int, err_end: int)
 		j += 1
 		ss, sok := read_two_digits(p.s, j, p.n)
 		if !sok {
-			fail(p, .Invalid_Time_Format, tok_start, err_end)
+			if !fail_bad_byte(p, err_end) {
+				fail(p, .Invalid_Time_Format, tok_start, err_end)
+			}
 			return 0, false
 		}
-		if ss > 60 {
+		if num.time_error(hh, mm, ss) != .None {
 			fail(p, .Second_Out_Of_Range, j, j + 2)
 			return 0, false
 		}
@@ -86,7 +76,9 @@ validate_time_part :: proc(p: ^Parser, start: int, tok_start: int, err_end: int)
 		if j < p.n && p.s[j] == '.' {
 			j += 1
 			if j >= p.n || !is_digit(p.s[j]) {
-				fail(p, .Invalid_Time_Format, tok_start, err_end)
+				if !fail_bad_byte(p, err_end) {
+					fail(p, .Invalid_Time_Format, tok_start, err_end)
+				}
 				return 0, false
 			}
 			for j < p.n && is_digit(p.s[j]) {
@@ -96,11 +88,15 @@ validate_time_part :: proc(p: ^Parser, start: int, tok_start: int, err_end: int)
 	} else {
 		// No :ss. Check if '.' follows (fraction without seconds is invalid in BOTH 1.0 and 1.1).
 		if j < p.n && p.s[j] == '.' {
-			fail(p, .Invalid_Time_Format, tok_start, err_end)
+			if !fail_bad_byte(p, err_end) {
+				fail(p, .Invalid_Time_Format, tok_start, err_end)
+			}
 			return 0, false
 		}
 		if p.opts.version == .V1_0 {
-			fail(p, .Seconds_Need_TOML_1_1, tok_start, max(j, err_end))
+			if !fail_bad_byte(p, err_end) {
+				fail(p, .Seconds_Need_TOML_1_1, tok_start, max(j, err_end))
+			}
 			return 0, false
 		}
 	}
@@ -114,24 +110,30 @@ read_date_or_datetime :: proc(p: ^Parser, node_id: u32) -> bool {
 
 	year, yok := read_four_digits(p.s, pos, p.n)
 	if !yok || pos + 4 >= p.n || p.s[pos + 4] != '-' {
-		fail(p, .Invalid_Date_Format, pos, err_end)
+		if !fail_bad_byte(p, err_end) {
+			fail(p, .Invalid_Date_Format, pos, err_end)
+		}
 		return false
 	}
 	month, mok := read_two_digits(p.s, pos + 5, p.n)
 	if !mok || pos + 7 >= p.n || p.s[pos + 7] != '-' {
-		fail(p, .Invalid_Date_Format, pos, err_end)
+		if !fail_bad_byte(p, err_end) {
+			fail(p, .Invalid_Date_Format, pos, err_end)
+		}
 		return false
 	}
 	day, dok := read_two_digits(p.s, pos + 8, p.n)
 	if !dok {
-		fail(p, .Invalid_Date_Format, pos, err_end)
+		if !fail_bad_byte(p, err_end) {
+			fail(p, .Invalid_Date_Format, pos, err_end)
+		}
 		return false
 	}
 	if month < 1 || month > 12 {
 		fail(p, .Month_Out_Of_Range, pos + 5, pos + 7)
 		return false
 	}
-	if day < 1 || day > days_in_month(year, month) {
+	if day < 1 || day > num.days_in_month(year, month) {
 		fail(p, .Day_Out_Of_Range, pos + 8, pos + 10)
 		return false
 	}
@@ -184,16 +186,20 @@ read_date_or_datetime :: proc(p: ^Parser, node_id: u32) -> bool {
 			j += 1
 			oh, ohok := read_two_digits(p.s, j, p.n)
 			if !ohok || j + 2 >= p.n || p.s[j + 2] != ':' {
-				fail(p, .Invalid_Offset_Format, off_start, max(err_end, j))
+				if !fail_bad_byte(p, err_end) {
+					fail(p, .Invalid_Offset_Format, off_start, max(err_end, j))
+				}
 				return false
 			}
 			j += 3
 			om, omok := read_two_digits(p.s, j, p.n)
 			if !omok {
-				fail(p, .Invalid_Offset_Format, off_start, max(err_end, j))
+				if !fail_bad_byte(p, err_end) {
+					fail(p, .Invalid_Offset_Format, off_start, max(err_end, j))
+				}
 				return false
 			}
-			if oh > 23 || om > 59 {
+			if !num.offset_ok(oh, om) {
 				fail(p, .Offset_Out_Of_Range, off_start, j + 2)
 				return false
 			}
@@ -246,6 +252,7 @@ read_local_time :: proc(p: ^Parser, node_id: u32) -> bool {
 
 @(private)
 parse_datetime_value :: proc "contextless" (raw: []u8, k: Kind) -> (Date_Time, bool) {
+	context = {} // for core/, which never uses it
 	dt: Date_Time
 	s := raw_data(raw)
 	n := len(raw)
@@ -304,8 +311,7 @@ parse_datetime_value :: proc "contextless" (raw: []u8, k: Kind) -> (Date_Time, b
 			neg := s[i] == '-'
 			oh, _ := read_two_digits(s, i + 1, n)
 			om, _ := read_two_digits(s, i + 4, n)
-			total := i16(oh) * 60 + i16(om)
-			dt.offset_minutes = -total if neg else total
+			dt.offset_minutes = num.offset_minutes(neg, oh, om)
 		}
 	}
 	return dt, true

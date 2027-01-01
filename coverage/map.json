@@ -1,0 +1,619 @@
+{
+  "packages": {
+    "scan": {
+      "kind": "lean",
+      "namespace": "TomlScan",
+      "extracted": "proofs/extracted/Scan.lean",
+      "proof": "proofs/ScanProofs.lean"
+    },
+    "num": {
+      "kind": "lean",
+      "namespace": "TomlNum",
+      "extracted": "proofs/extracted/Num.lean",
+      "proof": "proofs/NumProofs.lean"
+    },
+    "utf8": {
+      "kind": "lean",
+      "namespace": "TomlUtf8",
+      "extracted": "proofs/extracted/Utf8.lean",
+      "proof": "proofs/Utf8Proofs.lean"
+    },
+    "probe": {
+      "kind": "lean",
+      "namespace": "TomlProbe",
+      "extracted": "proofs/extracted/Probe.lean",
+      "proof": "proofs/ProbeProofs.lean"
+    },
+    "table": {
+      "kind": "quint",
+      "extracted": "specs/extracted/table.qnt",
+      "spec": "specs/table_spec.qnt",
+      "module": "table_spec",
+      "check_module": "table_check_spec",
+      "replay": "tests/replay/table"
+    },
+    "resume": {
+      "kind": "lean+quint",
+      "namespace": "TomlResume",
+      "extracted": "proofs/extracted/Resume.lean",
+      "proof": "proofs/ResumeProofs.lean",
+      "quint_extracted": "specs/extracted/resume.qnt",
+      "spec": "specs/recover_spec.qnt",
+      "module": "recover_spec",
+      "check_module": "recover_check_spec",
+      "replay": "tests/replay/recover"
+    }
+  },
+  "procedures": {
+    "scan.stop_class": {
+      "lean": ["TomlScan.stop_class_spec", "TomlScan.class_two_sound"],
+      "no_fault": {"theorem": "TomlScan.stop_class_safe"},
+      "tests": ["test_core_scan_tables"]
+    },
+    "scan.lead_len": {
+      "lean": ["TomlScan.lead_len_spec"],
+      "no_fault": {"theorem": "TomlScan.lead_len_safe"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.cont": {
+      "lean": ["TomlScan.cont_spec"],
+      "no_fault": {"theorem": "TomlScan.cont_safe"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.both_cont": {
+      "lean": ["TomlScan.both_cont_spec", "TomlScan.class_two_sound"],
+      "no_fault": {"theorem": "TomlScan.both_cont_safe"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.three_ok": {
+      "lean": ["TomlScan.three_ok_spec", "TomlScan.class_two_sound"],
+      "no_fault": {"theorem": "TomlScan.three_ok_safe"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.four_ok": {
+      "lean": ["TomlScan.four_ok_spec"],
+      "no_fault": {"theorem": "TomlScan.four_ok_safe"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.seq_len": {
+      "lean": ["TomlScan.seq_len_spec", "TomlScan.seq_len_zero"],
+      "no_fault": {"theorem": "TomlScan.seq_len_safe", "witness": "TomlScan.seq_len_witness"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.next_stop": {
+      "lean": ["TomlScan.next_stop_spec"],
+      "no_fault": {"theorem": "TomlScan.next_stop_safe", "witness": "TomlScan.next_stop_witness"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.skip_lines": {
+      "lean": ["TomlScan.skip_lines_spec"],
+      "no_fault": {"theorem": "TomlScan.skip_lines_safe", "witness": "TomlScan.skip_lines_witness"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "scan.advance": {
+      "lean": ["TomlScan.advance_spec"],
+      "no_fault": {"theorem": "TomlScan.advance_safe", "witness": "TomlScan.advance_witness"},
+      "tests": ["test_core_scan_plain"]
+    },
+    "num.push_digit": {
+      "lean": ["TomlNum.push_digit_spec", "TomlNum.push_values", "TomlNum.push_full"],
+      "no_fault": {"theorem": "TomlNum.push_digit_safe", "witness": "TomlNum.push_digit_witness"}
+    },
+    "num.digit_of": {
+      "lean": ["TomlNum.digit_of_spec"],
+      "no_fault": {"theorem": "TomlNum.digit_of_safe"}
+    },
+    "num.digits": {
+      "lean": ["TomlNum.digits_spec"],
+      "no_fault": {"theorem": "TomlNum.digits_safe", "witness": "TomlNum.digits_witness"}
+    },
+    "num.is_leap_year": {
+      "lean": ["TomlNum.is_leap_year_spec"],
+      "no_fault": {"theorem": "TomlNum.is_leap_year_safe"}
+    },
+    "num.days_in_month": {
+      "lean": ["TomlNum.days_in_month_spec", "TomlNum.month_values"],
+      "consequences": ["TomlNum.year_days", "TomlNum.days_cycle"],
+      "no_fault": {"theorem": "TomlNum.days_in_month_safe"}
+    },
+    "num.time_error": {
+      "lean": ["TomlNum.time_error_spec"],
+      "no_fault": {"theorem": "TomlNum.time_error_safe"}
+    },
+    "num.offset_ok": {
+      "lean": ["TomlNum.offset_ok_spec"],
+      "no_fault": {"theorem": "TomlNum.offset_ok_safe"}
+    },
+    "num.offset_minutes": {
+      "lean": ["TomlNum.offset_minutes_spec", "TomlNum.offset_values"],
+      "no_fault": {"theorem": "TomlNum.offset_minutes_safe", "witness": "TomlNum.offset_minutes_witness"}
+    },
+    "utf8.is_scalar": {
+      "lean": ["TomlUtf8.is_scalar_spec", "TomlUtf8.encode_accepted"],
+      "no_fault": {"theorem": "TomlUtf8.is_scalar_safe"}
+    },
+    "utf8.encode": {
+      "lean": ["TomlUtf8.encode_spec", "TomlUtf8.encode_accepted", "TomlUtf8.encode_not_longer"],
+      "no_fault": {"theorem": "TomlUtf8.encode_safe", "witness": "TomlUtf8.encode_witness"}
+    },
+    "probe.slots_for": {
+      "lean": ["TomlProbe.slots_for_spec", "TomlProbe.slots_for_none"],
+      "no_fault": {"theorem": "TomlProbe.slots_for_safe", "witness": "TomlProbe.slots_for_witness"}
+    },
+    "probe.ends": {
+      "lean": ["TomlProbe.ends_spec"],
+      "no_fault": {"theorem": "TomlProbe.ends_safe"},
+      "tests": ["test_core_probe_plain"]
+    },
+    "probe.next_slot": {
+      "lean": ["TomlProbe.next_slot_spec"],
+      "consequences": ["TomlProbe.found_iff_put"],
+      "no_fault": {"theorem": "TomlProbe.next_slot_safe"},
+      "tests": ["test_core_probe_plain"]
+    },
+    "probe.seek": {
+      "lean": ["TomlProbe.seek_spec"],
+      "consequences": ["TomlProbe.found_iff_put"],
+      "no_fault": {"theorem": "TomlProbe.seek_safe", "witness": "TomlProbe.seek_witness"},
+      "tests": ["test_core_probe_plain"]
+    },
+    "probe.put": {
+      "lean": ["TomlProbe.put_spec", "TomlProbe.chain_put"],
+      "consequences": ["TomlProbe.undo_newest"],
+      "no_fault": {"theorem": "TomlProbe.put_safe", "witness": "TomlProbe.put_witness"},
+      "tests": ["test_core_probe_plain", "test_core_index_invariants"]
+    },
+    "table.header_part": {
+      "invariants": ["safe"],
+      "replays": ["tests/replay/table"]
+    },
+    "table.dotted_part": {
+      "invariants": ["safe"],
+      "replays": ["tests/replay/table"]
+    },
+    "table.value_key": {
+      "invariants": ["safe"],
+      "replays": ["tests/replay/table"]
+    },
+    "table.table_key": {
+      "invariants": ["safe"],
+      "replays": ["tests/replay/table"]
+    },
+    "table.array_key": {
+      "invariants": ["safe"],
+      "replays": ["tests/replay/table"]
+    },
+    "resume.work_limit": {
+      "lean": ["TomlResume.work_limit_spec", "TomlResume.work_limit_values"],
+      "no_fault": {"theorem": "TomlResume.work_limit_safe", "witness": "TomlResume.work_limit_witness"}
+    },
+    "resume.next_start": {
+      "lean": ["TomlResume.next_start_spec", "TomlResume.next_start_forward"],
+      "invariants": ["safe"],
+      "replays": ["tests/replay/recover"]
+    },
+    "resume.after_error": {
+      "lean": ["TomlResume.after_error_spec"],
+      "consequences": ["TomlResume.total"],
+      "no_fault": {"theorem": "TomlResume.after_error_safe", "witness": "TomlResume.after_error_witness"},
+      "invariants": ["safe"],
+      "replays": ["tests/replay/recover"]
+    }
+  },
+  "equivalent_mutants": [
+    {
+      "package": "num",
+      "proc": "digit_of",
+      "line": 27,
+      "op": "const_inc",
+      "desc": "70 -> 71",
+      "reason": "Widening uppercase hex upper bound from 'F' (70) to 'G' (71) computes 71 - 55 = 16, which is identical to the fallback return value 16 ('no digit')."
+    },
+    {
+      "package": "num",
+      "proc": "digit_of",
+      "line": 30,
+      "op": "const_inc",
+      "desc": "102 -> 103",
+      "reason": "Widening lowercase hex upper bound from 'f' (102) to 'g' (103) computes 103 - 87 = 16, which is identical to the fallback return value 16 ('no digit')."
+    }
+  ],
+  "uncovered_explanations": {
+    "core/num/num.odin:days_in_month": [
+      {
+        "branches": ["L72:case"],
+        "reason": "Default arm for month outside 1..12; read_date_or_datetime rejects month < 1 || month > 12 before calling days_in_month (proved in NumProofs.days_in_month_spec and month_values)."
+      }
+    ],
+    "core/num/num.odin:digits": [
+      {
+        "branches": ["L45:if_true"],
+        "reason": "Early return on d >= base; the library validates decimal and prefixed digits before calling parse_int_value (proved in NumProofs.digits_spec)."
+      }
+    ],
+    "core/resume/resume.odin:next_start": [
+      {
+        "branches": ["L18:if_false"],
+        "reason": "Fallback to next_line when wanted <= line; resync always returns a line strictly after the failing statement's line start (proved in ResumeProofs.next_start_spec and checked in recover_check_spec)."
+      }
+    ],
+    "core/table/table.odin:dotted_part": [
+      {
+        "branches": ["L53:case"],
+        "reason": "case .Nothing arm; follow_prefix_parts checks existing != 0 before calling dotted_part (verified in table_spec and table_check_spec)."
+      }
+    ],
+    "core/table/table.odin:header_part": [
+      {
+        "branches": ["L35:case"],
+        "reason": "case .Nothing arm; follow_prefix_parts checks existing != 0 before calling header_part (verified in table_spec and table_check_spec)."
+      }
+    ],
+    "datetime.odin:parse_datetime_value": [
+      {
+        "branches": ["L264:if_true", "L278:if_true", "L287:if_true"],
+        "reason": "Defensive digit-parse failure guards on date, hour/minute, and second fields; callers only pass tokens already validated by read_date_or_datetime or read_local_time."
+      },
+      {
+        "branches": ["L310:if_false"],
+        "reason": "Fallback when an Offset_Date_Time token's offset byte is neither Z/z nor +/-; read_date_or_datetime only sets .Offset_Date_Time after matching one of those bytes."
+      }
+    ],
+    "datetime.odin:read_date_or_datetime": [
+      {
+        "branches": ["L113:if_false"],
+        "reason": "fail_bad_byte returned true at err_end after an invalid year prefix (a disallowed control/UTF-8 byte immediately attached to a malformed year token)."
+      }
+    ],
+    "datetime.odin:validate_time_part": [
+      {
+        "branches": ["L91:if_false", "L97:if_false"],
+        "reason": "fail_bad_byte returned true at err_end after a fractional-seconds-without-seconds error or a TOML 1.0 missing-seconds error."
+      }
+    ],
+    "explain.odin:array_element_index": [
+      {
+        "branches": ["L503:if_true", "L513:if_true"],
+        "reason": "Defensive empty-array and element-not-found guards; array_element_index is only called for an existing child node of a non-empty array."
+      }
+    ],
+    "explain.odin:bw_write_int": [
+      {
+        "branches": ["L396:if_true"],
+        "reason": "Negative-integer sign branch; all line numbers, columns, and array indices passed to bw_write_int are non-negative."
+      }
+    ],
+    "explain.odin:bw_write_string": [
+      {
+        "branches": ["L371:for_false"],
+        "reason": "Normal exit of the UTF-8 truncation loop; unreachable because len(s) <= rem returns early on line 363 before the loop runs."
+      }
+    ],
+    "explain.odin:bw_write_utf8_sanitized": [
+      {
+        "branches": ["L473:if_true"],
+        "reason": "Early return when fewer than 3 bytes remain in the caller's fixed buffer while writing a 3-byte U+FFFD replacement for invalid UTF-8."
+      }
+    ],
+    "explain.odin:error_path": [
+      {
+        "branches": ["L562:if_true"],
+        "reason": "Defensive bounds guard on e.table and e.statement (only reachable with a caller-fabricated Error struct)."
+      },
+      {
+        "branches": ["L571:for_true"],
+        "reason": "Skipping leading spaces/tabs at e.statement before re-scanning a broken statement in error_path."
+      },
+      {
+        "branches": ["L579:if_false"],
+        "reason": "Recovering under a synthetic .Bad_Header table whose trimmed header text is empty (e.g. a bare '[' line)."
+      },
+      {
+        "branches": ["L625:if_true", "L690:for_false", "L692:if_true"],
+        "reason": "Early stop when scan_path_key_part fails or reaches lim while re-scanning a broken header or inline-table key prefix."
+      },
+      {
+        "branches": ["L696:if_false", "L740:if_false", "L752:if_false", "L781:if_true"],
+        "reason": "Fixed 1024-entry bracket-stack overflow tracking (requires > 1024 nested '['/'{' before the error, above HARD_MAX_DEPTH = 1000)."
+      },
+      {
+        "branches": ["L763:if_false", "L783:if_false"],
+        "reason": "Stray top-level ',' or ']'/'}' before e.start when fsp == 0 (or while overflow > 0) during diagnostic path re-scan."
+      }
+    ],
+    "explain.odin:found_slice": [
+      {
+        "branches": ["L293:for_false"],
+        "reason": "Token scan reaching exact EOF (j == n) for an empty-range error positioned on an unquoted token at EOF."
+      },
+      {
+        "branches": ["L314:if_true"],
+        "reason": "Defensive non-ASCII check inside if j == start; unreachable because the loop above always advances j past any byte >= 0x80 at start."
+      }
+    ],
+    "explain.odin:scan_path_key_part": [
+      {
+        "branches": ["L528:if_true"],
+        "reason": "Only horizontal whitespace remains before lim during error_path key-part re-scanning."
+      }
+    ],
+    "format.odin:format_error": [
+      {
+        "branches": ["L480:if_true"],
+        "reason": "Defensive BOM clamp when line == 1 and ls < 3; parse_document skips an initial UTF-8 BOM so parser errors on line 1 start at >= 3."
+      },
+      {
+        "branches": ["L492:if_true"],
+        "reason": "Reachable, not tested: the error starts directly behind a '\\r', so le was moved back before e.start (an unclosed construct at the end of an input whose last byte is a lone '\\r')."
+      },
+      {
+        "branches": ["L511:if_true", "L514:if_true"],
+        "reason": "Reachable, not tested: e.start or mark_end falls strictly inside a grapheme cluster (an error that starts at a combining character)."
+      }
+    ],
+    "format.odin:is_clean_hint_utf8": [
+      {
+        "branches": ["L56:if_true", "L60:if_true"],
+        "reason": "Rejecting control characters or a misplaced UTF-8 BOM inside a candidate hint snippet (bad bytes are normally reported directly before hint formatting)."
+      }
+    ],
+    "format.odin:line_iter_next": [
+      {
+        "branches": ["L412:if_false"],
+        "reason": "Defensive fallback if decode_grapheme_iterate yields nothing on the first call for a non-empty valid UTF-8 run."
+      }
+    ],
+    "format.odin:write_hint": [
+      {
+        "branches": ["L89:if_false"],
+        "reason": "Idempotence guard in prefix() against writing ' help: ' twice; every switch arm invokes prefix at most once."
+      },
+      {
+        "branches": ["L117:if_true"],
+        "reason": "Unreachable '}' branch under .Invalid_Bare_Key_Character; read_key_part_other reports .Missing_Key for '}'."
+      },
+      {
+        "branches": ["L224:if_false"],
+        "reason": "Omitting the trailing line suffix in a .Missing_Equals space-in-key hint when the remainder exceeds 40 bytes or contains unclean UTF-8."
+      },
+      {
+        "branches": ["L283:if_false"],
+        "reason": "Defensive generic fallback in .Wrong_Case_Keyword; the parser only emits .Wrong_Case_Keyword for case variants of true, false, inf, and nan."
+      }
+    ],
+    "header.odin:make_bad_header_table": [
+      {
+        "branches": ["L258:if_true"],
+        "reason": "OOM from alloc_node inside make_bad_header_table when the initial node slab fills on the exact bad-header line."
+      }
+    ],
+    "header.odin:read_header": [
+      {
+        "branches": ["L53:if_true"],
+        "reason": "OOM from alloc_node when grow_nodes fails while allocating a dotted header prefix node."
+      },
+      {
+        "branches": ["L167:if_true", "L185:if_true", "L189:if_true", "L227:if_true"],
+        "reason": "Unreachable OOM guards on alloc_node after reserve_nodes(p, 2 if aot else 1) at line 158 has already guaranteed capacity."
+      }
+    ],
+    "index.odin:add_child_node": [
+      {
+        "branches": ["L515:if_true", "L521:if_false", "L521:if_true"],
+        "reason": "Defensive fallback when add_child_node is called without slot_idx on an already-indexed table (count > 9); callers that omit slot_idx only add the first child (count == 1) to a newly created intermediate table."
+      }
+    ],
+    "index.odin:alloc_slice_non_zeroed": [
+      {
+        "branches": ["L145:if_true", "L148:if_true"],
+        "reason": "Defensive count <= 0 and count * size_of(T) overflow guards."
+      }
+    ],
+    "index.odin:build_table_index": [
+      {
+        "branches": ["L439:if_true"],
+        "reason": "SipHash rebuild triggered during initial 9-key table index creation (requires > 128 colliding entries from other tables already occupying the same probe chain)."
+      }
+    ],
+    "index.odin:grow_nodes": [
+      {
+        "branches": ["L195:if_true"],
+        "reason": "Upper-bound clamp key_bound > p.n / 2 (only triggered if structural count exceeded half the input byte length)."
+      },
+      {
+        "branches": ["L202:if_true"],
+        "reason": "Defensive allocation byte-size overflow guard, unreachable under HARD_MAX_SIZE = 2 GiB - 64."
+      },
+      {
+        "branches": ["L226:if_false"],
+        "reason": "Second grow_nodes call when p.slots is already joined into the node block; grow_nodes runs at most once because its upper bound covers the rest of the input."
+      }
+    ],
+    "index.odin:reindex": [
+      {
+        "branches": ["L416:if_true"],
+        "reason": "SipHash rebuild triggered during reindex inside grow_nodes before find_key_slot has already switched to SipHash."
+      }
+    ],
+    "index.odin:rollback_statement": [
+      {
+        "branches": ["L585:for_false", "L599:if_false"],
+        "reason": "Defensive guards if a rolled-back indexed node were not found in p.slots (impossible while index invariants hold, proved in ProbeProofs.found_iff_put and undo_newest)."
+      }
+    ],
+    "read.odin:follow_prefix_parts": [
+      {
+        "branches": ["L350:if_true"],
+        "reason": "Defensive max_depth check when entering an existing table or array-of-tables; every existing node was already created within p.opts.max_depth."
+      },
+      {
+        "branches": ["L373:if_true"],
+        "reason": "OOM when add_child_node on the 9th key of cur triggers build_table_index -> alloc_slots."
+      },
+      {
+        "branches": ["L388:if_true"],
+        "reason": "Unreachable OOM check in creating mode; cur is a newly created empty table (count becomes 1), so add_child_node never allocates."
+      }
+    ],
+    "read.odin:parse_document_loop": [
+      {
+        "branches": ["L550:if_true"],
+        "reason": "OOM while allocating p.errors on a bare CR or bad comment between statements in recover mode."
+      },
+      {
+        "branches": ["L602:if_true"],
+        "reason": "OOM inside make_bad_header_table when recovering from a malformed header."
+      }
+    ],
+    "read.odin:read_dotted_key_value_slow": [
+      {
+        "branches": ["L169:if_true", "L213:if_true"],
+        "reason": "OOM from alloc_node when grow_nodes fails while allocating a dotted-key prefix or value node."
+      },
+      {
+        "branches": ["L250:if_true"],
+        "reason": "OOM when add_child_node on the 9th key of target triggers build_table_index -> alloc_slots."
+      }
+    ],
+    "read.odin:read_key_value_into": [
+      {
+        "branches": ["L481:if_true"],
+        "reason": "OOM from alloc_node when grow_nodes fails while allocating a simple key-value node."
+      }
+    ],
+    "read_file.odin:parse_open_file": [
+      {
+        "branches": ["L56:if_true"],
+        "reason": "os.close(f) returning an OS error on a successfully opened read-only descriptor (cannot be portably forced without corrupting file descriptors)."
+      }
+    ],
+    "resync.odin:fail": [
+      {
+        "branches": ["L680:if_true", "L692:if_true"],
+        "reason": "Defensive early returns when p.oom is already set or p.err_len >= len(p.errors); callers stop on p.oom and recover_after_error stops at max_errors."
+      }
+    ],
+    "resync.odin:restart_token_range": [
+      {
+        "branches": ["L781:for_false"],
+        "reason": "Defensive EOF loop exit when a key-line restart token reaches EOF without '=', whitespace, or newline (resync_is_key_line requires '=')."
+      }
+    ],
+    "resync.odin:resync_full": [
+      {
+        "branches": ["L331:if_true"],
+        "reason": "Defensive S >= n guard; callers only invoke resync_full for a statement starting inside the input."
+      },
+      {
+        "branches": ["L359:if_true"],
+        "reason": "Defensive sp <= 0 guard in top_info; whenever sp > 0 || overflow > 0, sp is at least 1 (or 1024 on overflow)."
+      },
+      {
+        "branches": ["L395:if_true"],
+        "reason": "Fallback to weak candidate (deeper-indented key line inside an unclosed inline table when no candidate at <= opening indent exists)."
+      },
+      {
+        "branches": ["L483:if_false"],
+        "reason": "Defensive j > max_i guard after scanning a multi-line string; i advances monotonically so j >= i + 3 > max_i."
+      },
+      {
+        "branches": ["L507:for_true", "L510:if_false"],
+        "reason": "Skipping trailing horizontal whitespace or reaching EOF directly after closing triple quotes on a later 'key = \"\"\"' line during multi-line unclosed-string lookahead."
+      },
+      {
+        "branches": ["L559:if_true", "L561:if_false", "L561:if_true"],
+        "reason": "Decrementing overflow / has_brace when closing brackets at nesting depth > RESYNC_STACK_CAP (1024)."
+      },
+      {
+        "branches": ["L566:for_false", "L572:if_false", "L576:if_false"],
+        "reason": "Defensive guards in matching-opener pop loop; line 564 already verified stack_sq/stack_cur > 0 and has_brace tracks every pushed '{'."
+      }
+    ],
+    "resync.odin:resync_looks_like_value": [
+      {
+        "branches": ["L173:if_true"],
+        "reason": "Defensive empty/whitespace-only inner slice guard; resync_is_header_line only calls resync_looks_like_value after resync_match_key succeeded."
+      },
+      {
+        "branches": ["L188:if_true"],
+        "reason": "Escape-sequence skip inside a double-quoted value-like bracket line (e.g. [\"a\\\"b\"]) during resync header lookahead."
+      }
+    ],
+    "resync.odin:resync_match_key": [
+      {
+        "branches": ["L124:if_true"],
+        "reason": "Trailing dot with missing/invalid key segment during resync key-line lookahead."
+      }
+    ],
+    "resync.odin:resync_match_key_part": [
+      {
+        "branches": ["L65:if_true"],
+        "reason": "resync_match_key_part called at exact EOF (e.g. trailing dot at EOF during resync lookahead)."
+      }
+    ],
+    "scan.odin:bad_utf8_end": [
+      {
+        "branches": ["L111:if_true"],
+        "reason": "Defensive i >= n bounds guard; callers only pass an in-bounds invalid UTF-8 offset."
+      }
+    ],
+    "text.odin:read_basic_string_slow": [
+      {
+        "branches": ["L215:if_true", "L228:if_true"],
+        "reason": "Unreachable OOM guards on esc_append_bytes; line 203 already allocated p.escapes with enough capacity for the rest of the statement."
+      }
+    ],
+    "text.odin:read_key_part_bad_tail": [
+      {
+        "branches": ["L571:if_true"],
+        "reason": "Unreachable nc == '\\r' guard; read_key_part line 552 already accepts '\\r' as a valid bare-key delimiter before calling read_key_part_bad_tail."
+      }
+    ],
+    "text.odin:read_key_part_other": [
+      {
+        "branches": ["L653:if_true"],
+        "reason": "Defensive end == start guard after scan_bad_bare_key_end; every delimiter that stops scan_bad_bare_key_end at start is already handled earlier in read_key_part_other."
+      }
+    ],
+    "text.odin:read_multiline_basic_string": [
+      {
+        "branches": ["L331:if_true", "L345:if_true"],
+        "reason": "Unreachable OOM guards on esc_append_bytes; ensure_escapes at line 341 already allocated p.escapes before reaching either call."
+      }
+    ],
+    "toml.odin:parse_internal": [
+      {
+        "branches": ["L463:if_false"],
+        "reason": "Defensive p.nodes != nil check during OOM cleanup; p.nodes was allocated non-nil at line 405 before parse_document."
+      },
+      {
+        "branches": ["L472:if_true"],
+        "reason": "Freeing p.errors during OOM cleanup when OOM occurs in recover mode after an earlier error already allocated p.errors."
+      }
+    ],
+    "value.odin:parse_float_value": [
+      {
+        "branches": ["L860:if_true"],
+        "reason": "Defensive empty-slice guard; callers only pass validated non-empty float tokens."
+      }
+    ],
+    "value.odin:parse_int_value": [
+      {
+        "branches": ["L818:if_true"],
+        "reason": "Defensive empty-slice guard; callers only pass validated non-empty integer tokens."
+      }
+    ],
+    "value.odin:read_word_error": [
+      {
+        "branches": ["L236:if_true"],
+        "reason": "Defensive end == pos guard after scan_unquoted_end; every byte that stops scan_unquoted_end at pos is already handled by read_value or fail_bad_byte."
+      }
+    ],
+    "value.odin:validate_prefixed_int": [
+      {
+        "branches": ["L592:if_true"],
+        "reason": "Defensive !has_digit guard; len(tok) <= 2 returns at line 556 and tok[2] == '_' returns at line 559, so tok[2] is always a digit (or invalid digit returning at line 579)."
+      }
+    ]
+  }
+}

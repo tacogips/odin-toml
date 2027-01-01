@@ -456,6 +456,34 @@ test_bad_bytes_in_error_positions :: proc(t: ^testing.T) {
 		{"crlf after key",                 "a\r\n= 1",              .Missing_Equals},
 		{"crlf unclosed header",           "[a\r\n",                .Unclosed_Header},
 		{"crlf unquoted value",            "a = x\r\n",             .Unquoted_Value},
+
+		// Bad bytes inside numbers, dates, times, offsets, and escapes (review round 7 L1)
+		{"ctrl after minus",               "a = -\x011",                      .Control_Character},
+		{"utf8 after minus inf",           "a = -\xffinf",                    .Invalid_UTF8},
+		{"bom in signed inf",              "a = -i\xef\xbb\xbfnf",            .Misplaced_BOM},
+		{"cr in signed inf",               "a = -in\rf",                      .Bare_Carriage_Return},
+		{"ctrl after 0x",                  "a = 0x\x011f",                    .Control_Character},
+		{"utf8 after 0x",                  "a = 0x\xff1f",                    .Invalid_UTF8},
+		{"bom after 0x",                   "a = 0x\xef\xbb\xbf1f",            .Misplaced_BOM},
+		{"cr after 0x",                    "a = 0x\r1f",                      .Bare_Carriage_Return},
+		{"ctrl after underscore",          "a = 1_\x01000",                   .Control_Character},
+		{"utf8 after fraction dot",        "a = 1.\xff5",                     .Invalid_UTF8},
+		{"bom after exponent e",           "a = 1e\xef\xbb\xbf5",             .Misplaced_BOM},
+		{"cr after leading zero time",     "a = 07\r:30",                     .Bare_Carriage_Return},
+		{"ctrl in date month",             "a = 2024-\x0101-01",              .Control_Character},
+		{"utf8 in date day",               "a = 2024-01-\xff01",              .Invalid_UTF8},
+		{"bom in time hour",               "a = 2024-01-01T\xef\xbb\xbf07:30:00Z", .Misplaced_BOM},
+		{"cr in time minute",              "a = 07:\r30",                     .Bare_Carriage_Return},
+		{"ctrl in time second",            "a = 07:30:\x0115",                .Control_Character},
+		{"utf8 in time fraction",          "a = 07:30:15.\xff5",              .Invalid_UTF8},
+		{"ctrl in offset hour",            "a = 2024-01-01T07:30:00+\x0109:00", .Control_Character},
+		{"utf8 in offset minute",          "a = 2024-01-01T07:30:00+09:\xff00", .Invalid_UTF8},
+		{"ctrl in escape",                 "\"k\\\x01n\" = 1",                .Control_Character_In_String},
+		{"del in escape",                  "\"k\\\x7fn\" = 1",                .Control_Character_In_String},
+		{"cr in escape",                   "\"k\\\rn\" = 1",                  .Bare_Carriage_Return},
+		{"utf8 in escape",                 "\"k\\\xffn\" = 1",                .Invalid_UTF8},
+		{"bom in escape stays unknown",    "\"k\\\xef\xbb\xbfn\" = 1",        .Unknown_Escape},
+		{"crlf in escape stays unknown",   "\"k\\\r\nn\" = 1",                .Unknown_Escape},
 	}
 
 	buf: [512]u8
@@ -466,9 +494,27 @@ test_bad_bytes_in_error_positions :: proc(t: ^testing.T) {
 			testing.expectf(t, errs[0].kind == c.kind, "%s: got %v, want %v", c.name, errs[0].kind, c.kind)
 			out := format_error(buf[:], &doc, errs[0])
 			testing.expectf(t, utf8.valid_string(out), "%s: invalid UTF-8 in formatted error", c.name)
-			testing.expectf(t, !strings.contains(out, "\xef\xbb\xbf"), "%s: invisible BOM leaked into formatted error", c.name)
+			if c.kind != .Unknown_Escape {
+				testing.expectf(t, !strings.contains(out, "\xef\xbb\xbf"), "%s: invisible BOM leaked into formatted error", c.name)
+			}
 		}
 		destroy(&doc)
+	}
+
+	// Verify exact byte ranges for bad bytes in escapes (at esc_pos + 1).
+	{
+		src := "\"k\\\x01n\" = 1"
+		doc, errs := parse(transmute([]u8)src)
+		defer destroy(&doc)
+		testing.expect(t, len(errs) == 1 && errs[0].kind == .Control_Character_In_String)
+		testing.expect(t, errs[0].start == 3 && errs[0].end == 4)
+	}
+	{
+		src := "\"k\\\rn\" = 1"
+		doc, errs := parse(transmute([]u8)src)
+		defer destroy(&doc)
+		testing.expect(t, len(errs) == 1 && errs[0].kind == .Bare_Carriage_Return)
+		testing.expect(t, errs[0].start == 3 && errs[0].end == 4)
 	}
 
 	// Quoted key followed by extra token before '=' should not suggest quoting spaces.
